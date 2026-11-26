@@ -1,18 +1,18 @@
 /**
  * AdminBookingsOverview.tsx
- * 
- * A read-only overview of all bookings in the system.
+ *
+ * A read-only overview of all appointments in the system.
  * This component is STRICTLY ADDITIVE - it does not modify any existing functionality.
  * 
  * Features:
  * - Overview metrics (Total, Pending, Approved, Completed, Declined, Cancelled)
- * - Interactive charts (Bookings over time, Status distribution)
- * - Recent bookings table with filtering
+ * - Interactive charts (Appointments over time, Status distribution)
+ * - Recent appointments table with filtering
  * - Export functionality by month
  */
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { collection, getDocs, serverTimestamp } from "firebase/firestore";
+import { collection, onSnapshot } from "firebase/firestore";
 import { db } from "../firebase";
 import {
   Calendar,
@@ -20,8 +20,6 @@ import {
   Clock,
   CheckCircle,
   XCircle,
-  AlertCircle,
-  RefreshCw,
   FileText,
   ChevronDown,
   BarChart2,
@@ -69,32 +67,6 @@ function toDateSafe(value: any): Date {
     return isNaN(d.getTime()) ? new Date(0) : d;
   }
   return new Date(0);
-}
-
-async function fetchAllBookings(): Promise<Booking[]> {
-  const snap = await getDocs(collection(db, "bookings"));
-  const bookings = snap.docs.map((d) => {
-    const data = d.data();
-    return {
-      ...data,
-      id: d.id,
-      customerId: data.customerId || "",
-      providerId: data.providerId || "",
-      customerName: data.customerName || "",
-      customerContact: data.customerContact || "",
-      address: data.address || "",
-      homeLocation: data.homeLocation || "",
-      bookingDate: toDateSafe(data.bookingDate),
-      status: data.status || "pending",
-      createdByRole: data.createdByRole || "seeker",
-      createdAt: toDateSafe(data.createdAt),
-      updatedAt: toDateSafe(data.updatedAt),
-      cancellationReason: data.cancellationReason || "",
-      cancelledBy: data.cancelledBy || undefined,
-      declinedReason: data.declinedReason || "",
-    } as Booking;
-  });
-  return bookings.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 }
 
 // ─── Month-picker + Export button ─────────────────────────────────────────────
@@ -342,7 +314,7 @@ const BookingsOverTimeChart = ({ bookings }: { bookings: Booking[] }) => {
         >
           <span className="text-gray-400 font-medium mr-1">{tooltip.label}</span>
           <span className="text-[#FF5A00]">{tooltip.count}</span>
-          <span className="text-gray-400 ml-1">booking{tooltip.count !== 1 ? "s" : ""}</span>
+          <span className="text-gray-400 ml-1">appointment{tooltip.count !== 1 ? "s" : ""}</span>
           <div className="absolute left-1/2 -translate-x-1/2 top-full w-0 h-0 border-l-4 border-r-4 border-t-4 border-l-transparent border-r-transparent border-t-gray-900" />
         </div>
       )}
@@ -363,7 +335,7 @@ const BookingStatusDonut = ({ bookings }: { bookings: Booking[] }) => {
 
   const total = bookings.length;
   if (total === 0) return (
-    <div className="flex items-center justify-center h-40 text-xs text-gray-400 font-medium">No booking data yet</div>
+    <div className="flex items-center justify-center h-40 text-xs text-gray-400 font-medium">No appointment data yet</div>
   );
 
   const cx = 80; const cy = 80; const r = 56; const stroke = 20;
@@ -413,7 +385,7 @@ const BookingStatusDonut = ({ bookings }: { bookings: Booking[] }) => {
             {hoveredArc ? hoveredArc.value : total}
           </text>
           <text x={cx} y={cy + 10} textAnchor="middle" fontSize="9.5" fill="#9CA3AF" fontWeight="600">
-            {hoveredArc ? hoveredArc.label.toUpperCase() : "TOTAL BOOKINGS"}
+            {hoveredArc ? hoveredArc.label.toUpperCase() : "TOTAL APPOINTMENTS"}
           </text>
           {hoveredArc && (
             <text x={cx} y={cy + 25} textAnchor="middle" fontSize="9.5"
@@ -455,7 +427,7 @@ const RecentBookingsTable = ({ bookings }: { bookings: Booking[] }) => {
   if (recent.length === 0) {
     return (
       <div className="flex items-center justify-center py-10 text-sm text-gray-400 font-medium">
-        No recent bookings found.
+        No recent appointments found.
       </div>
     );
   }
@@ -465,7 +437,7 @@ const RecentBookingsTable = ({ bookings }: { bookings: Booking[] }) => {
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-gray-100 bg-gray-50">
-            <th className="text-left px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider">Booking ID</th>
+            <th className="text-left px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider">Appointment ID</th>
             <th className="text-left px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider">Customer</th>
             <th className="text-left px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider">Service</th>
             <th className="text-left px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider">Date</th>
@@ -493,27 +465,53 @@ const RecentBookingsTable = ({ bookings }: { bookings: Booking[] }) => {
 const AdminBookingsOverview: React.FC = () => {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const loadData = async () => {
-    try {
-      setLoading(true);
-      const data = await fetchAllBookings();
-      setBookings(data);
-    } catch (err) {
-      console.error("Error fetching bookings:", err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = onSnapshot(
+      collection(db, "bookings"),
+      (snapshot) => {
+        if (!active) return;
+        const nextBookings = snapshot.docs.map((bookingDoc) => {
+          const data = bookingDoc.data();
+          return {
+            ...data,
+            id: bookingDoc.id,
+            customerId: data.customerId || "",
+            providerId: data.providerId || "",
+            customerName: data.customerName || "",
+            customerContact: data.customerContact || "",
+            address: data.address || "",
+            homeLocation: data.homeLocation || "",
+            bookingDate: toDateSafe(data.bookingDate),
+            status: data.status || "pending",
+            createdByRole: data.createdByRole || "seeker",
+            createdAt: toDateSafe(data.createdAt),
+            updatedAt: toDateSafe(data.updatedAt),
+            cancellationReason: data.cancellationReason || "",
+            cancelledBy: data.cancelledBy || undefined,
+            declinedReason: data.declinedReason || "",
+          } as Booking;
+        });
+        nextBookings.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+        setBookings(nextBookings);
+        setError(null);
+        setLoading(false);
+      },
+      (reason) => {
+        if (!active) return;
+        console.error("Error subscribing to appointments:", reason);
+        setError(reason.message || "Failed to load appointments. Check Firestore rules.");
+        setLoading(false);
+      }
+    );
 
-  const doRefresh = () => {
-    setRefreshing(true);
-    loadData();
-    setTimeout(() => setRefreshing(false), 1100);
-  };
-
-  useEffect(() => { loadData(); }, []);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
 
   const totalBookings = bookings.length;
   const pendingCount = bookings.filter((b) => b.status === "pending").length;
@@ -528,7 +526,7 @@ const AdminBookingsOverview: React.FC = () => {
       return d.getFullYear() === year && d.getMonth() === month;
     });
 
-    const headers = ["Booking ID", "Customer", "Provider", "Service Location", "Booking Date", "Status", "Created"];
+    const headers = ["Appointment ID", "Customer", "Provider", "Service Location", "Appointment Date", "Status", "Created"];
     const rows = monthBookings.map((b) => [
       b.id,
       b.customerName,
@@ -548,7 +546,7 @@ const AdminBookingsOverview: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `bookings-${year}-${String(month + 1).padStart(2, "0")}.csv`;
+    a.download = `appointments-${year}-${String(month + 1).padStart(2, "0")}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -559,27 +557,25 @@ const AdminBookingsOverview: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 mb-0.5">
-            <h1 className="text-xl md:text-2xl font-black text-gray-900">Bookings Overview</h1>
+            <h1 className="text-xl md:text-2xl font-black text-gray-900">Appointments Overview</h1>
             <span className="flex items-center gap-1 text-[10px] font-bold text-green-600 bg-green-50 border border-green-200 px-2 py-0.5 rounded-full">
               <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" /> LIVE
             </span>
           </div>
-          <p className="text-sm text-gray-400 font-medium">Monitor all service bookings across the platform.</p>
+          <p className="text-sm text-gray-400 font-medium">Monitor all service appointments across the platform.</p>
         </div>
-        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-          <button
-            onClick={doRefresh}
-            className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-gray-200 text-xs font-semibold text-gray-600 hover:border-[#0072D1] hover:text-[#0072D1] transition-all bg-white"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} /> Refresh
-          </button>
-          <MonthExportButton onExport={handleExport} label="Export Report" />
-        </div>
+        <MonthExportButton onExport={handleExport} label="Export Report" />
       </div>
 
+      {error ? (
+        <div role="alert" className="rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm font-semibold text-red-600">
+          {error}
+        </div>
+      ) : (
+      <>
       {/* Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 md:gap-4">
-        <StatCard label="Total Bookings" rawValue={loading ? 0 : totalBookings} value={loading ? "..." : totalBookings.toLocaleString()} change="+15%" positive icon={Calendar} iconBg="bg-blue-50 text-blue-500" accentColor="#0072D1" />
+        <StatCard label="Total Appointments" rawValue={loading ? 0 : totalBookings} value={loading ? "..." : totalBookings.toLocaleString()} change="+15%" positive icon={Calendar} iconBg="bg-blue-50 text-blue-500" accentColor="#0072D1" />
         <StatCard label="Pending" rawValue={loading ? 0 : pendingCount} value={loading ? "..." : pendingCount.toLocaleString()} change="+8%" positive={false} icon={Clock} iconBg="bg-orange-50 text-orange-500" accentColor="#FF5A00" />
         <StatCard label="Approved" rawValue={loading ? 0 : approvedCount} value={loading ? "..." : approvedCount.toLocaleString()} change="+12%" positive icon={CheckCircle} iconBg="bg-indigo-50 text-indigo-500" accentColor="#6366F1" />
         <StatCard label="Completed" rawValue={loading ? 0 : completedCount} value={loading ? "..." : completedCount.toLocaleString()} change="+20%" positive icon={TrendingUp} iconBg="bg-green-50 text-green-500" accentColor="#10B981" />
@@ -593,9 +589,9 @@ const AdminBookingsOverview: React.FC = () => {
             <div>
               <div className="flex items-center gap-2">
                 <Activity className="w-4 h-4 text-[#FF5A00]" />
-                <h3 className="font-black text-gray-900 text-base">Bookings Over Time</h3>
+                <h3 className="font-black text-gray-900 text-base">Appointments Over Time</h3>
               </div>
-              <p className="text-xs text-gray-400 font-medium mt-0.5 ml-6">Monthly booking activity — hover a point to inspect</p>
+              <p className="text-xs text-gray-400 font-medium mt-0.5 ml-6">Monthly appointment activity — hover a point to inspect</p>
             </div>
             <span className="flex items-center gap-1.5 text-xs font-semibold text-[#FF5A00] bg-orange-50 border border-orange-100 px-3 py-1.5 rounded-xl w-fit">
               <span className="w-1.5 h-1.5 rounded-full bg-[#FF5A00]" /> Last 7 Months
@@ -611,7 +607,7 @@ const AdminBookingsOverview: React.FC = () => {
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 md:p-5">
           <div className="flex items-center gap-2 mb-1">
             <BarChart2 className="w-4 h-4 text-[#0072D1]" />
-            <h3 className="font-black text-gray-900 text-base">Booking Status Distribution</h3>
+            <h3 className="font-black text-gray-900 text-base">Appointment Status Distribution</h3>
           </div>
           <p className="text-xs text-gray-400 font-medium mb-4 ml-6">Hover segments to inspect</p>
           {loading ? (
@@ -622,11 +618,11 @@ const AdminBookingsOverview: React.FC = () => {
         </div>
       </div>
 
-      {/* Recent Bookings */}
+      {/* Recent Appointments */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 md:p-5">
         <div className="flex items-center gap-2 mb-4">
           <Calendar className="w-4 h-4 text-[#0072D1]" />
-          <h3 className="font-black text-gray-900 text-base">Recent Bookings</h3>
+          <h3 className="font-black text-gray-900 text-base">Recent Appointments</h3>
         </div>
         {loading ? (
           <div className="flex items-center justify-center py-10"><Loader className="w-6 h-6 text-[#0072D1] animate-spin" /></div>
@@ -634,6 +630,8 @@ const AdminBookingsOverview: React.FC = () => {
           <RecentBookingsTable bookings={bookings} />
         )}
       </div>
+      </>
+      )}
     </div>
   );
 };

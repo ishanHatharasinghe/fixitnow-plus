@@ -1893,6 +1893,11 @@ const PostYourAdd = () => {
       return;
     }
 
+    if (userProfile?.role !== 'service_provider' || userProfile?.verification_status !== 'approved' || userProfile?.isVerified !== true) {
+      alert("Your account must be verified by an admin before you can create posts.");
+      return;
+    }
+
     try {
       setSubmitting(true);
 

@@ -46,32 +46,42 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
 
 
   useEffect(() => {
-    fetchReviews();
-  }, [serviceProviderId, onReviewAdded]);
+    if (!serviceProviderId) {
+      setReviews([]);
+      setAverageRating(0);
+      setTotalReviews(0);
+      setRatingDistribution({ 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 });
+      setLoading(false);
+      return;
+    }
 
-  const fetchReviews = async () => {
-    if (!serviceProviderId) return;
-    
     setLoading(true);
     setError(null);
-    
-    try {
-      const serviceProviderReviews = await reviewService.getReviewsByServiceProvider(serviceProviderId);
+
+    const unsubscribe = reviewService.subscribeToReviewsByServiceProvider(serviceProviderId, (serviceProviderReviews) => {
       setReviews(serviceProviderReviews);
-      
-      const stats = await reviewService.getReviewStats(serviceProviderId);
+      const stats = {
+        totalReviews: serviceProviderReviews.length,
+        averageRating: serviceProviderReviews.length > 0
+          ? Number((serviceProviderReviews.reduce((sum, review) => sum + (review.rating || 0), 0) / serviceProviderReviews.length).toFixed(1))
+          : 0,
+        ratingDistribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } as Record<number, number>,
+      };
+      serviceProviderReviews.forEach((review) => {
+        const key = review.rating as keyof typeof stats.ratingDistribution;
+        if (typeof key === 'number' && stats.ratingDistribution[key] !== undefined) {
+          stats.ratingDistribution[key] += 1;
+        }
+      });
       setAverageRating(stats.averageRating);
       setTotalReviews(stats.totalReviews);
       setRatingDistribution(stats.ratingDistribution);
-      
-      setCurrentPage(1); // Reset to first page when data changes
-    } catch (err) {
-      console.error('Error fetching reviews:', err);
-      setError('Failed to load reviews. Please try again.');
-    } finally {
+      setCurrentPage(1);
       setLoading(false);
-    }
-  };
+    });
+
+    return () => unsubscribe();
+  }, [serviceProviderId]);
 
   // Sorting logic
   const sortedReviews = useMemo(() => {
@@ -114,7 +124,7 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
   const handleDeleteReview = async (reviewId: string, reason?: string) => {
     try {
       await reviewService.deleteReview(reviewId, currentUser?.uid || '', userRole as UserRole);
-      fetchReviews(); // Refresh the list
+      setError(null);
     } catch (err: any) {
       console.error('Error deleting review:', err);
       setError(err.message || 'Failed to delete review. Please try again.');
@@ -131,8 +141,6 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
       );
       setShowDeleteAllModal(false);
       setError(null);
-      fetchReviews(); // Refresh the list
-      // Optionally show a success message
       console.log(result.message);
     } catch (err: any) {
       console.error('Error deleting all reviews:', err);

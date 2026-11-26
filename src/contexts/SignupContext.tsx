@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useCallback } from 'react';
 import type { ReactNode } from 'react';
 import { createUserWithEmailAndPassword, updateProfile } from 'firebase/auth';
-import { doc, setDoc, getDoc, updateDoc, serverTimestamp, query, where, getDocs, collection } from 'firebase/firestore';
+import { doc, setDoc, updateDoc, serverTimestamp, query, where, limit, getDocs, collection } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 // Don't initialize Firebase here - import from the centralized firebase.js file
 
@@ -113,7 +113,6 @@ export const SignupProvider: React.FC<SignupProviderProps> = ({ children }) => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [currentStep, setCurrentStep] = useState(1);
-  const [existingUserCheck, setExistingUserCheck] = useState<ExistingUserCheckResult | null>(null);
 
   const nextStep = useCallback(() => {
     setCurrentStep(prev => prev + 1);
@@ -159,7 +158,6 @@ export const SignupProvider: React.FC<SignupProviderProps> = ({ children }) => {
       idBackImage: undefined
     });
     setSubmitError(null);
-    setExistingUserCheck(null);
   }, []);
 
   /**
@@ -169,7 +167,7 @@ export const SignupProvider: React.FC<SignupProviderProps> = ({ children }) => {
   const checkExistingUserByEmail = useCallback(async (email: string): Promise<ExistingUserCheckResult> => {
     try {
       const usersRef = collection(db, 'users');
-      const q = query(usersRef, where('email', '==', email.toLowerCase().trim()));
+      const q = query(usersRef, where('email', '==', email.toLowerCase().trim()), limit(1));
       const querySnapshot = await getDocs(q);
       
       if (!querySnapshot.empty) {
@@ -183,11 +181,12 @@ export const SignupProvider: React.FC<SignupProviderProps> = ({ children }) => {
       }
       
       return { exists: false };
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error('Error checking existing user:', error);
+      const message = error instanceof Error ? error.message : 'Failed to check existing user';
       return {
         exists: false,
-        error: error.message || 'Failed to check existing user'
+        error: message
       };
     }
   }, []);
@@ -245,13 +244,15 @@ export const SignupProvider: React.FC<SignupProviderProps> = ({ children }) => {
         services: finalData.services,
         availability: finalData.availability,
         workingHours: finalData.workingHours,
+        verification_status: 'pending',
         isVerified: false, // Service providers need verification
         isActive: true,
         updatedAt: serverTimestamp()
       });
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error('Error upgrading seeker to provider:', error);
-      throw new Error(error.message || 'Failed to upgrade account');
+      const message = error instanceof Error ? error.message : 'Failed to upgrade account';
+      throw new Error(message);
     }
   }, []);
 
@@ -261,7 +262,7 @@ export const SignupProvider: React.FC<SignupProviderProps> = ({ children }) => {
       setSubmitError(null);
 
       const {
-        email,
+        email: rawEmail,
         password,
         firstName,
         lastName,
@@ -272,6 +273,9 @@ export const SignupProvider: React.FC<SignupProviderProps> = ({ children }) => {
         address,
         idNumber
       } = serviceProviderData;
+
+      // Always store / compare emails in lowercase
+      const email = rawEmail?.toLowerCase().trim();
 
       // Validation - only check fields that are actually required
       if (!email || !password || !firstName || !lastName || !phoneNumber) {
@@ -293,7 +297,6 @@ export const SignupProvider: React.FC<SignupProviderProps> = ({ children }) => {
 
       // STEP 1: Check if user already exists in Firestore
       const existingUserResult = await checkExistingUserByEmail(email);
-      setExistingUserCheck(existingUserResult);
 
       // STEP 2: Handle existing user scenarios
       if (existingUserResult.exists) {
@@ -307,8 +310,9 @@ export const SignupProvider: React.FC<SignupProviderProps> = ({ children }) => {
             // Reset form data after successful upgrade
             resetSignupData();
             return; // Success - exit early
-          } catch (upgradeError: any) {
-            throw new Error(upgradeError.message || 'Failed to upgrade account to provider.');
+          } catch (upgradeError: unknown) {
+            const message = upgradeError instanceof Error ? upgradeError.message : 'Failed to upgrade account to provider.';
+            throw new Error(message);
           }
         } else if (existingUserResult.role === 'admin') {
           throw new Error('An admin account already exists with this email. Please use a different email.');
@@ -316,7 +320,14 @@ export const SignupProvider: React.FC<SignupProviderProps> = ({ children }) => {
       }
 
       // STEP 3: Handle new user scenario - Create new Firebase Auth user
-      const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+      const userCredential = await createUserWithEmailAndPassword(auth, email, password).catch(
+        (authError: { code?: string }) => {
+          if (authError.code === 'auth/email-already-in-use') {
+            throw new Error('This email is already registered. Please log in or use a different email.');
+          }
+          throw authError;
+        }
+      );
       const user = userCredential.user;
 
       // Update user profile with display name
@@ -364,6 +375,7 @@ export const SignupProvider: React.FC<SignupProviderProps> = ({ children }) => {
         services: finalData.services,
         availability: finalData.availability,
         workingHours: finalData.workingHours,
+        verification_status: 'pending',
         isVerified: false, // Service providers need verification
         isActive: true,
         createdAt: serverTimestamp(),
@@ -373,10 +385,11 @@ export const SignupProvider: React.FC<SignupProviderProps> = ({ children }) => {
       // Reset form data after successful signup
       resetSignupData();
 
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error('Signup error:', error);
-      setSubmitError(error.message || 'Failed to create account. Please try again.');
-      throw error;
+      const message = error instanceof Error ? error.message : 'Failed to create account. Please try again.';
+      setSubmitError(message);
+      throw error instanceof Error ? error : new Error(message);
     } finally {
       setIsSubmitting(false);
     }

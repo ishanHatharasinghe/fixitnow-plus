@@ -26,16 +26,16 @@ import {
   BarChart2,
   Activity,
   Zap,
-  RefreshCw,
   FileText,
   CalendarDays,
 } from "lucide-react";
-import { collection, getDocs, doc, updateDoc, serverTimestamp } from "firebase/firestore";
+import { collection, doc, updateDoc, serverTimestamp, onSnapshot } from "firebase/firestore";
 import { db } from "../firebase";
 import AdminPostManagement from "./AdminPostManagement";
 import { notificationService } from "../services/notificationService";
 import AdminBookingsOverview from "./AdminBookingsOverview";
 import { slugify } from "../services/searchService";
+import { adminService } from "../services/adminService";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -45,6 +45,8 @@ export interface Post {
   id: string;
   title: string;
   category: string;
+  isAdminViewed?: boolean;
+  adminViewedAt?: Date;
   specializations?: string;
   location: string;
   specificCities?: string;
@@ -80,9 +82,23 @@ export interface UserProfile {
   uid: string;
   email: string;
   role: string;
+  isAdminViewed?: boolean;
+  adminViewedAt?: Date;
   displayName?: string;
   firstName?: string;
   lastName?: string;
+  phoneNumber?: string;
+  address?: any;
+  profilePicture?: string;
+  idFrontImage?: string;
+  idBackImage?: string;
+  idType?: string;
+  idNumber?: string;
+  businessName?: string | null;
+  businessRegistrationNumber?: string | null;
+  bio?: string;
+  verification_status?: 'pending' | 'approved' | 'rejected';
+  isVerified?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -105,40 +121,6 @@ function toDateSafe(value: any): Date {
     return isNaN(d.getTime()) ? new Date(0) : d;
   }
   return new Date(0);
-}
-
-// ─── KEY FIX: fetch ALL users directly from Firestore ────────────────────────
-// Bypasses userService which crashes on non-Timestamp createdAt values
-async function fetchAllUsers(): Promise<UserProfile[]> {
-  const snap = await getDocs(collection(db, "users"));
-  return snap.docs.map((d) => {
-    const data = d.data();
-    return {
-      uid: d.id,
-      email: data.email || "",
-      role: data.role || "",
-      displayName: data.displayName || data.email || "",
-      createdAt: toDateSafe(data.createdAt),
-      updatedAt: toDateSafe(data.updatedAt),
-      ...data,
-    } as UserProfile;
-  });
-}
-
-// ─── KEY FIX: fetch ALL posts directly — no orderBy to avoid index errors ────
-async function fetchAllPosts(): Promise<Post[]> {
-  const snap = await getDocs(collection(db, "posts"));
-  const posts = snap.docs.map((d) => {
-    const data = d.data();
-    return {
-      ...data,
-      id: d.id,
-      createdAt: toDateSafe(data.createdAt),
-      updatedAt: toDateSafe(data.updatedAt),
-    } as Post;
-  });
-  // Sort newest-first client-side
-  return posts.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 }
 
 // ─── CSV Export Utility ───────────────────────────────────────────────────────
@@ -633,19 +615,12 @@ const MiniStat = ({ label, value, color, bg }: { label: string; value: number; c
 const Overview = ({
   totalUsers, totalProviders, totalSeekers,
   pendingPosts, approvedPosts, rejectedPosts,
-  loading, posts, users, onRefresh,
+  loading, posts, users,
 }: {
   totalUsers: number; totalProviders: number; totalSeekers: number;
   pendingPosts: number; approvedPosts: number; rejectedPosts: number;
-  loading: boolean; posts: Post[]; users: UserProfile[]; onRefresh: () => void;
+  loading: boolean; posts: Post[]; users: UserProfile[];
 }) => {
-  const [refreshing, setRefreshing] = useState(false);
-  const doRefresh = () => {
-    setRefreshing(true);
-    onRefresh();
-    setTimeout(() => setRefreshing(false), 1100);
-  };
-
   const handleOverviewExport = (year: number, month: number, monthLabel: string) => {
     const monthPosts = posts.filter((p) => {
       const d = toDateSafe(p.createdAt);
@@ -698,12 +673,6 @@ const Overview = ({
           <p className="text-sm text-gray-400 font-medium">Monitoring local service activity across the metropolitan area.</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-          <button
-            onClick={doRefresh}
-            className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-gray-200 text-xs font-semibold text-gray-600 hover:border-[#0072D1] hover:text-[#0072D1] transition-all bg-white"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} /> Refresh
-          </button>
           <button className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-gray-200 text-xs font-semibold text-gray-600 hover:border-[#0072D1] transition-colors bg-white">
             <Clock className="w-3.5 h-3.5" /> This Month
           </button>
@@ -836,13 +805,359 @@ const ActivityItem = ({ item }: { item: { icon: any; bg: string; color: string; 
 
 // ─── Users Table ──────────────────────────────────────────────────────────────
 
+// ─── Provider Management Section with Tabs ────────────────────────────────────
+
+const ProviderManagement = ({
+  users, loading, onViewDetails,
+}: {
+  users: UserProfile[];
+  loading: boolean;
+  onViewDetails: (provider: UserProfile) => void;
+}) => {
+  const navigate = useNavigate();
+  const [tab, setTab] = useState<"all" | "pending" | "approved" | "rejected">("all");
+  const [search, setSearch] = useState("");
+
+  // Filter by role (service_provider) first, then by verification status
+  const providers = users.filter((u) => u.role === "service_provider");
+  
+  // Count by status
+  const totalCount = providers.length;
+  const pendingCount = providers.filter((u) => u.verification_status === "pending").length;
+  const approvedCount = providers.filter((u) => u.verification_status === "approved").length;
+  const rejectedCount = providers.filter((u) => u.verification_status === "rejected").length;
+
+  // Filter by selected tab
+  const filteredByTab = 
+    tab === "all" ? providers :
+    tab === "pending" ? providers.filter((u) => u.verification_status === "pending") :
+    tab === "approved" ? providers.filter((u) => u.verification_status === "approved") :
+    providers.filter((u) => u.verification_status === "rejected");
+
+  // Apply search filter
+  const searchTerm = search.trim().toLowerCase();
+  const displayedProviders = filteredByTab.filter((u) => {
+    if (!searchTerm) return true;
+    const name = (u.displayName || `${(u as any).firstName || ""} ${(u as any).lastName || ""}`).toLowerCase();
+    const email = (u.email || "").toLowerCase();
+    return name.includes(searchTerm) || email.includes(searchTerm);
+  });
+
+  // Sort by newest first
+  const sortedProviders = [...displayedProviders].sort((a, b) => 
+    toDateSafe(b.createdAt).getTime() - toDateSafe(a.createdAt).getTime()
+  );
+
+  const tabs = [
+    { key: "all" as const,       label: "All Providers",      count: totalCount },
+    { key: "pending" as const,   label: "Pending Review",     count: pendingCount },
+    { key: "approved" as const,  label: "Approved",           count: approvedCount },
+    { key: "rejected" as const,  label: "Rejected",           count: rejectedCount },
+  ];
+
+  const handleExport = (year: number, month: number, monthLabel: string) => {
+    const monthProviders = providers.filter((u) => {
+      const d = toDateSafe(u.createdAt);
+      return d.getFullYear() === year && d.getMonth() === month;
+    });
+    exportCSV(
+      `service-providers-summary-${year}-${String(month + 1).padStart(2, "0")}.csv`,
+      ["Metric", "Value"],
+      [
+        [["Month"], [monthLabel]],
+        [["New Service Providers This Month"], [monthProviders.length]],
+        [["Total Service Providers (All Time)"], [totalCount]],
+        [["Pending Review"], [monthProviders.filter(u => u.verification_status === "pending").length]],
+        [["Approved"], [monthProviders.filter(u => u.verification_status === "approved").length]],
+        [["Rejected"], [monthProviders.filter(u => u.verification_status === "rejected").length]],
+      ]
+    );
+    if (monthProviders.length > 0) {
+      exportCSV(
+        `service-providers-detail-${year}-${String(month + 1).padStart(2, "0")}.csv`,
+        ["Provider ID", "Name", "Email", "Status", "Joined"],
+        monthProviders.map((u) => [[u.uid], [u.displayName || ""], [u.email], [u.verification_status || "pending"], [toDateSafe(u.createdAt).toLocaleDateString()]])
+      );
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Header and Export */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl md:text-2xl font-black text-gray-900">Service Provider Management</h1>
+          <p className="text-sm text-gray-400 font-medium mt-0.5">Manage, verify, and monitor all service providers on the platform.</p>
+        </div>
+        <MonthExportButton onExport={handleExport} label="Export" />
+      </div>
+
+      {/* Metric Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {[
+          { label: "Total Providers", value: totalCount, sub: `${approvedCount} verified`, subColor: "text-green-500", highlight: false },
+          { 
+            label: "Pending Review", 
+            value: pendingCount, 
+            sub: pendingCount > 0 ? `${pendingCount} awaiting action` : "All reviewed", 
+            subColor: pendingCount > 0 ? "text-orange-500" : "text-green-500", 
+            highlight: pendingCount > 0 
+          },
+          { label: "Approved Providers", value: approvedCount, sub: "Active on platform", subColor: "text-green-500", highlight: false },
+          { label: "Rejected Applications", value: rejectedCount, sub: "Rejected profiles", subColor: "text-red-500", highlight: false },
+        ].map((card, i) => (
+          <div 
+            key={i} 
+            className={`rounded-2xl p-4 shadow-sm hover:shadow-md transition-all border ${
+              card.highlight 
+                ? "bg-orange-50 border-orange-200" 
+                : "bg-white border-gray-100"
+            }`}
+          >
+            <p className={`text-xs font-semibold mb-1 ${card.highlight ? "text-orange-600" : "text-gray-400"}`}>{card.label}</p>
+            <p className={`text-2xl font-black ${card.highlight ? "text-orange-700" : "text-gray-900"}`}>{card.value}</p>
+            <p className={`text-xs font-semibold mt-1 ${card.subColor}`}>{card.sub}</p>
+          </div>
+        ))}
+      </div>
+
+      {/* Provider List with Tabs */}
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+        {/* Tabs */}
+        <div className="flex gap-0 border-b border-gray-100 overflow-x-auto px-2 scrollbar-hide">
+          {tabs.map((t) => (
+            <button
+              key={t.key}
+              onClick={() => setTab(t.key)}
+              className={`flex items-center gap-1.5 px-4 py-3.5 text-xs font-bold whitespace-nowrap transition-all border-b-2 ${
+                tab === t.key
+                  ? "text-[#0072D1] border-[#0072D1]"
+                  : "text-gray-500 border-transparent hover:text-[#0072D1]"
+              }`}
+            >
+              {t.label}
+              <span className={`text-[10px] font-black px-1.5 py-0.5 rounded-full min-w-[18px] text-center ${
+                tab === t.key
+                  ? "bg-[#0072D1] text-white"
+                  : "bg-gray-100 text-gray-500"
+              }`}>
+                {t.count}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        {/* Search Bar */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 border-b border-gray-100">
+          <div className="flex items-center gap-3 flex-1">
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search providers by name or email…"
+              className="flex-1 max-w-xs px-3 py-1.5 border border-gray-200 rounded-xl text-xs font-medium text-gray-700 outline-none focus:border-[#0072D1] transition-colors"
+            />
+            <p className="text-xs font-bold text-gray-400 hidden sm:block">{sortedProviders.length} found</p>
+          </div>
+        </div>
+
+        {/* Desktop Table */}
+        <div className="hidden md:block overflow-x-auto">
+          {loading ? (
+            <div className="flex items-center justify-center py-10">
+              <Loader className="w-6 h-6 text-[#0072D1] animate-spin" />
+            </div>
+          ) : (
+            <table className="w-full whitespace-nowrap">
+              <thead>
+                <tr className="border-b border-gray-100">
+                  {["NAME", "EMAIL", "STATUS", "JOINED", "ACTIONS"].map((h) => (
+                    <th key={h} className="text-left text-[10px] font-black text-gray-400 tracking-widest uppercase px-5 py-3">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {sortedProviders.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-5 py-10 text-center text-sm text-gray-400 font-medium">
+                      No providers found in this category.
+                    </td>
+                  </tr>
+                ) : (
+                  sortedProviders.map((u, i) => {
+                    const initials = u.displayName
+                      ? u.displayName.split(" ").map((n: string) => n[0]).join("").toUpperCase()
+                      : u.email.substring(0, 2).toUpperCase();
+                    const joinDate = toDateSafe(u.createdAt).toLocaleDateString();
+                    const isBadgeNew = u.isAdminViewed === false;
+
+                    return (
+                      <tr
+                        key={u.uid}
+                        className={`border-b border-gray-50 hover:bg-blue-50/30 transition-colors group ${i === sortedProviders.length - 1 ? "border-0" : ""}`}
+                      >
+                        <td className="px-5 py-4">
+                          <div className="flex items-center gap-3">
+                            <div className="relative">
+                              <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#0072D1] to-blue-400 flex items-center justify-center text-white text-xs font-black flex-shrink-0 group-hover:scale-105 transition-transform">
+                                {initials}
+                              </div>
+                              {isBadgeNew && (
+                                <div className="absolute top-0 right-0 w-2.5 h-2.5 bg-red-500 rounded-full border-2 border-white" />
+                              )}
+                            </div>
+                            <div>
+                              <p className="text-sm font-bold text-gray-900">{u.displayName || "User"}</p>
+                              <p className="text-xs text-gray-400">{u.uid}</p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-5 py-4 text-sm text-gray-600">{u.email}</td>
+                        <td className="px-5 py-4">
+                          <span className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-[10px] font-bold ${
+                            u.verification_status === 'approved'
+                              ? 'bg-green-100 text-green-700'
+                              : u.verification_status === 'rejected'
+                              ? 'bg-red-100 text-red-700'
+                              : 'bg-yellow-100 text-yellow-700'
+                          }`}>
+                            <span className={`w-2 h-2 rounded-full ${
+                              u.verification_status === 'approved'
+                                ? 'bg-green-600'
+                                : u.verification_status === 'rejected'
+                                ? 'bg-red-600'
+                                : 'bg-yellow-600'
+                            }`} />
+                            {u.verification_status ? u.verification_status.toUpperCase() : 'PENDING'}
+                          </span>
+                        </td>
+                        <td className="px-5 py-4 text-sm text-gray-600 font-medium">{joinDate}</td>
+                        <td className="px-5 py-4">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              onClick={() => navigate(`/public-profile/${u.uid}`)}
+                              className="w-8 h-8 rounded-xl bg-blue-50 text-blue-500 flex items-center justify-center hover:bg-blue-100 transition-colors"
+                              title="View Public Profile"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={() => onViewDetails(u)}
+                              className="w-8 h-8 rounded-xl bg-gray-50 text-gray-600 flex items-center justify-center hover:bg-gray-100 transition-colors"
+                              title="Inspect Provider Details"
+                            >
+                              <FileText className="w-3.5 h-3.5" />
+                            </button>
+                            {u.verification_status !== 'approved' && (
+                              <button
+                                onClick={() => onViewDetails(u)}
+                                className="px-3 py-2 rounded-xl bg-green-50 text-green-600 text-xs font-bold hover:bg-green-100 transition-colors"
+                                title="Open details to approve"
+                              >
+                                Approve
+                              </button>
+                            )}
+                            {u.verification_status !== 'rejected' && (
+                              <button
+                                onClick={() => onViewDetails(u)}
+                                className="px-3 py-2 rounded-xl bg-red-50 text-red-600 text-xs font-bold hover:bg-red-100 transition-colors"
+                                title="Open details to reject"
+                              >
+                                Reject
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        {/* Mobile List */}
+        <div className="md:hidden divide-y divide-gray-100">
+          {loading ? (
+            <div className="flex items-center justify-center py-10">
+              <Loader className="w-6 h-6 text-[#0072D1] animate-spin" />
+            </div>
+          ) : sortedProviders.length === 0 ? (
+            <p className="p-6 text-center text-sm text-gray-400">No providers found in this category.</p>
+          ) : (
+            sortedProviders.map((u) => {
+              const initials = u.displayName
+                ? u.displayName.split(" ").map((n: string) => n[0]).join("").toUpperCase()
+                : u.email.substring(0, 2).toUpperCase();
+              const joinDate = toDateSafe(u.createdAt).toLocaleDateString();
+              const isBadgeNew = u.isAdminViewed === false;
+
+              return (
+                <div key={u.uid} className="p-4 flex flex-col gap-3 hover:bg-gray-50 transition-colors">
+                  <div className="flex items-start justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="relative">
+                        <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#0072D1] to-blue-400 flex items-center justify-center text-white text-xs font-black flex-shrink-0">
+                          {initials}
+                        </div>
+                        {isBadgeNew && (
+                          <div className="absolute top-0 right-0 w-2.5 h-2.5 bg-red-500 rounded-full border-2 border-white" />
+                        )}
+                      </div>
+                      <div>
+                        <p className="text-sm font-bold text-gray-900">{u.displayName || "User"}</p>
+                        <p className="text-xs text-gray-400">{u.email}</p>
+                      </div>
+                    </div>
+                    <span className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-[10px] font-bold flex-shrink-0 ${
+                      u.verification_status === 'approved'
+                        ? 'bg-green-100 text-green-700'
+                        : u.verification_status === 'rejected'
+                        ? 'bg-red-100 text-red-700'
+                        : 'bg-yellow-100 text-yellow-700'
+                    }`}>
+                      <span className={`w-1.5 h-1.5 rounded-full ${
+                        u.verification_status === 'approved'
+                          ? 'bg-green-600'
+                          : u.verification_status === 'rejected'
+                          ? 'bg-red-600'
+                          : 'bg-yellow-600'
+                      }`} />
+                      {u.verification_status ? u.verification_status.toUpperCase() : 'PENDING'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs text-gray-500 font-medium">Joined: {joinDate}</p>
+                    <button
+                      onClick={() => onViewDetails(u)}
+                      className="px-3 py-1.5 rounded-lg bg-[#0072D1] text-white text-xs font-bold hover:bg-blue-700 transition-colors"
+                    >
+                      Review
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ─── Users Table ──────────────────────────────────────────────────────────────
+
 const UsersSection = ({
   title, subtitle, roleFilter, statsCards, users, loading,
+  onViewDetails,
 }: {
   title: string; subtitle: string;
   roleFilter: string;
   statsCards: { label: string; value: string; sub: string; subColor: string }[];
   users: UserProfile[]; loading: boolean;
+  onViewDetails?: (provider: UserProfile) => void;
 }) => {
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
@@ -926,7 +1241,8 @@ const UsersSection = ({
                   {["NAME", "ROLE", "EMAIL", "JOIN DATE"].map((h) => (
                     <th key={h} className="text-left text-[10px] font-black text-gray-400 tracking-widest uppercase px-5 py-3">{h}</th>
                   ))}
-                  {roleFilter === "service_provider" && <th className="text-left text-[10px] font-black text-gray-400 tracking-widest uppercase px-5 py-3">ACTIONS</th>}
+                  {roleFilter === "service_provider" && <th className="text-left text-[10px] font-black text-gray-400 tracking-widest uppercase px-5 py-3">VERIFICATION</th>}
+      {roleFilter === "service_provider" && <th className="text-left text-[10px] font-black text-gray-400 tracking-widest uppercase px-5 py-3">ACTIONS</th>}
                 </tr>
               </thead>
               <tbody>
@@ -958,20 +1274,52 @@ const UsersSection = ({
                         <td className="px-5 py-4 text-sm text-gray-600">{u.email}</td>
                         <td className="px-5 py-4 text-sm text-gray-600 font-medium">{joinDate}</td>
                         {roleFilter === "service_provider" && (
-                          <td className="px-5 py-4">
-                            <div className="flex items-center gap-2">
-                              <button
-                                onClick={() => {
-                                  const providerSlug = slugify(u.displayName || u.firstName || u.uid);
-                                  navigate(`/public-profile/${providerSlug}`);
-                                }}
-                                className="w-8 h-8 rounded-xl bg-blue-50 text-blue-500 flex items-center justify-center hover:bg-blue-100 transition-colors"
-                                title="View Profile"
-                              >
-                                <Eye className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </td>
+                          <>
+                            <td className="px-5 py-4">
+                              <span className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-[10px] font-bold ${u.verification_status === 'approved' ? 'bg-green-100 text-green-700' : u.verification_status === 'rejected' ? 'bg-red-100 text-red-700' : 'bg-yellow-100 text-yellow-700'}`}>
+                                <span className={`w-2 h-2 rounded-full ${u.verification_status === 'approved' ? 'bg-green-600' : u.verification_status === 'rejected' ? 'bg-red-600' : 'bg-yellow-600'}`} />
+                                {u.verification_status ? u.verification_status.toUpperCase() : 'PENDING'}
+                              </span>
+                            </td>
+                            <td className="px-5 py-4">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  onClick={() => navigate(`/public-profile/${u.uid}`)}
+                                  className="w-8 h-8 rounded-xl bg-blue-50 text-blue-500 flex items-center justify-center hover:bg-blue-100 transition-colors"
+                                  title="View Public Profile"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                </button>
+                                {onViewDetails && (
+                                  <button
+                                    onClick={() => onViewDetails(u)}
+                                    className="w-8 h-8 rounded-xl bg-gray-50 text-gray-600 flex items-center justify-center hover:bg-gray-100 transition-colors"
+                                    title="Inspect Provider"
+                                  >
+                                    <FileText className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                {(u.verification_status === 'pending' || u.verification_status === 'rejected') && (
+                                  <button
+                                    onClick={() => onViewDetails?.(u)}
+                                    className="px-3 py-2 rounded-xl bg-green-50 text-green-600 text-xs font-bold hover:bg-green-100 transition-colors"
+                                    title="Open provider details to approve"
+                                  >
+                                    Approve
+                                  </button>
+                                )}
+                                {u.verification_status !== 'approved' && (
+                                  <button
+                                    onClick={() => onViewDetails?.(u)}
+                                    className="px-3 py-2 rounded-xl bg-red-50 text-red-600 text-xs font-bold hover:bg-red-100 transition-colors"
+                                    title="Open provider details to reject"
+                                  >
+                                    Reject
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </>
                         )}
                       </tr>
                     );
@@ -1031,7 +1379,519 @@ const UsersSection = ({
   );
 };
 
-// ─── Post Detail Modal ────────────────────────────────────────────────────────
+// ─── Confirmation Modal ───────────────────────────────────────────────────────
+
+const ConfirmationModal = ({
+  isOpen,
+  onClose,
+  onConfirm,
+  title,
+  message,
+  confirmLabel = "Confirm",
+  confirmColor = "bg-[#0072D1]",
+  loading = false,
+  icon: Icon,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  confirmColor?: string;
+  loading?: boolean;
+  icon?: React.ElementType;
+}) => {
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => !loading && onClose()} />
+      <div className="relative z-10 w-full max-w-md bg-white rounded-2xl shadow-2xl border border-gray-100 p-6 animate-[fadeIn_0.2s_ease-out]">
+        {/* Close button */}
+        <button
+          onClick={() => !loading && onClose()}
+          disabled={loading}
+          className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center rounded-full bg-gray-100 text-gray-500 hover:bg-gray-200 hover:text-gray-700 transition-colors disabled:opacity-40"
+        >
+          <X className="w-4 h-4" />
+        </button>
+        <div className="flex items-center gap-3 mb-4">
+          {Icon && (
+            <div className={`w-10 h-10 rounded-full flex items-center justify-center ${confirmColor.includes('green') ? 'bg-green-100' : confirmColor.includes('red') ? 'bg-red-100' : 'bg-blue-100'}`}>
+              <Icon className={`w-5 h-5 ${confirmColor.includes('green') ? 'text-green-600' : confirmColor.includes('red') ? 'text-red-600' : 'text-blue-600'}`} />
+            </div>
+          )}
+          <h3 className="text-lg font-black text-gray-900">{title}</h3>
+        </div>
+        <p className="text-sm text-gray-600 mb-6 leading-relaxed">{message}</p>
+        <div className="flex gap-3">
+          <button
+            onClick={() => !loading && onClose()}
+            disabled={loading}
+            className="flex-1 px-4 py-2.5 border border-gray-200 rounded-xl hover:bg-gray-50 transition-colors font-bold text-sm text-gray-600 disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={onConfirm}
+            disabled={loading}
+            className={`flex-1 px-4 py-2.5 ${confirmColor} text-white rounded-xl hover:opacity-90 transition-all font-bold text-sm disabled:opacity-50 flex items-center justify-center gap-2`}
+          >
+            {loading ? (
+              <>
+                <Loader className="w-4 h-4 animate-spin" />
+                Processing...
+              </>
+            ) : (
+              confirmLabel
+            )}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ─── Reject Reason Modal ──────────────────────────────────────────────────────
+// Matches CancelReasonModal design — collects a required reason before rejecting.
+
+const RejectReasonModal = ({
+  isOpen,
+  onClose,
+  onConfirm,
+  loading,
+  title = "Confirm Rejection",
+  warningText = "They will be notified of this decision.",
+  placeholder = "e.g. Incomplete documentation, suspicious ID, business information mismatch...",
+  confirmText = "Confirm Reject",
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  onConfirm: (reason: string) => Promise<void>;
+  loading: boolean;
+  title?: string;
+  warningText?: string;
+  placeholder?: string;
+  confirmText?: string;
+}) => {
+  const [reason, setReason] = useState("");
+  const [error, setError]   = useState("");
+  const modalRef = useRef<HTMLDivElement>(null);
+
+  // Reset fields on open
+  useEffect(() => {
+    if (isOpen) { setReason(""); setError(""); }
+  }, [isOpen]);
+
+  // Escape key to close
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !loading) onClose();
+    };
+    if (isOpen) {
+      document.addEventListener("keydown", handler);
+      document.body.style.overflow = "hidden";
+    }
+    return () => {
+      document.removeEventListener("keydown", handler);
+      document.body.style.overflow = "";
+    };
+  }, [isOpen, loading, onClose]);
+
+  const handleSubmit = async () => {
+    if (!reason.trim()) {
+      setError("Please provide a reason for rejection.");
+      return;
+    }
+    if (reason.trim().length < 10) {
+      setError("Please provide a more detailed reason (at least 10 characters).");
+      return;
+    }
+    setError("");
+    await onConfirm(reason.trim());
+  };
+
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
+      {/* Backdrop — same style as ConfirmationModal */}
+      <div
+        className="absolute inset-0 bg-black/50 backdrop-blur-sm transition-opacity"
+        onClick={() => !loading && onClose()}
+      />
+
+      {/* Modal card */}
+      <div
+        ref={modalRef}
+        className="relative z-10 w-full max-w-md bg-white rounded-2xl shadow-2xl border border-gray-100 p-6 animate-[fadeIn_0.2s_ease-out]"
+      >
+        {/* Close button */}
+        <button
+          onClick={() => !loading && onClose()}
+          disabled={loading}
+          className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center rounded-full bg-gray-100 text-gray-500 hover:bg-gray-200 hover:text-gray-700 transition-colors disabled:opacity-40"
+        >
+          <X className="w-4 h-4" />
+        </button>
+
+        {/* Header */}
+        <div className="flex items-center gap-3 mb-4">
+          <div className="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center">
+            <AlertCircle className="w-5 h-5 text-red-500" />
+          </div>
+          <div>
+            <h3 className="text-lg font-black text-gray-900">{title}</h3>
+            <p className="text-xs text-gray-500">{warningText}</p>
+          </div>
+        </div>
+
+        {/* Body message */}
+        <p className="text-sm text-gray-600 mb-4 leading-relaxed">
+          Are you sure you want to reject this provider application? Please provide a reason below.
+        </p>
+
+        {/* Reason textarea */}
+        <div className="mb-5">
+          <label
+            htmlFor="reject-reason"
+            className="block text-sm font-semibold text-gray-700 mb-2"
+          >
+            Reason for rejection <span className="text-red-500">*</span>
+          </label>
+          <textarea
+            id="reject-reason"
+            value={reason}
+            onChange={(e) => { setReason(e.target.value); setError(""); }}
+            placeholder={placeholder}
+            rows={4}
+            disabled={loading}
+            className="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm text-gray-700 placeholder:text-gray-400 outline-none focus:border-[#0072D1] focus:ring-2 focus:ring-[#0072D1]/10 transition-all resize-none disabled:opacity-60"
+          />
+          {error && (
+            <p className="mt-2 text-xs text-red-500 font-medium">{error}</p>
+          )}
+          <p className="mt-1 text-xs text-gray-400 text-right">
+            {reason.length}/10 minimum characters
+          </p>
+        </div>
+
+        {/* Actions */}
+        <div className="flex gap-3">
+          <button
+            type="button"
+            onClick={() => !loading && onClose()}
+            disabled={loading}
+            className="flex-1 px-4 py-2.5 rounded-xl border border-gray-200 text-sm font-bold text-gray-600 hover:bg-gray-50 hover:border-gray-300 transition-colors disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleSubmit}
+            disabled={loading}
+            className="flex-1 px-4 py-2.5 rounded-xl bg-red-500 text-sm font-bold text-white hover:bg-red-600 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
+          >
+            {loading ? (
+              <>
+                <Loader className="w-4 h-4 animate-spin" />
+                Rejecting...
+              </>
+            ) : (
+              confirmText
+            )}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ─── Provider Detail Modal ────────────────────────────────────────────────────
+
+const formatProviderName = (provider: UserProfile) => {
+  if (provider.displayName && provider.displayName.trim()) return provider.displayName.trim();
+  const fullName = [provider.firstName, provider.lastName].filter(Boolean).join(' ').trim();
+  if (fullName) return fullName;
+  return provider.email || 'Provider';
+};
+
+const formatAddressText = (address: any) => {
+  if (!address) return 'N/A';
+
+  if (typeof address === 'string' && address.trim()) return address.trim();
+
+  if (Array.isArray(address)) {
+    const values = address
+      .map((item) => typeof item === 'string' ? item.trim() : '')
+      .filter(Boolean);
+    return values.length ? values.join(', ') : 'N/A';
+  }
+
+  if (typeof address === 'object') {
+    const addressObj = address as Record<string, any>;
+    const parts = [
+      addressObj.street,
+      addressObj.city,
+      addressObj.state,
+      addressObj.division,
+      addressObj.postalCode,
+      addressObj.country,
+    ].filter((part) => typeof part === 'string' && part.trim());
+
+    if (parts.length) return parts.join(', ');
+
+    const nestedValues = Object.values(addressObj).filter((value) => typeof value === 'string' && value.trim());
+    if (nestedValues.length) return nestedValues.join(', ');
+  }
+
+  return 'N/A';
+};
+
+const formatValueText = (value: any) => {
+  if (value === null || value === undefined || value === '') return 'N/A';
+  if (Array.isArray(value)) {
+    const text = value
+      .map((item) => typeof item === 'string' ? item.trim() : String(item).trim())
+      .filter(Boolean)
+      .join(', ');
+    return text || 'N/A';
+  }
+  if (typeof value === 'object') {
+    const text = Object.values(value)
+      .map((item) => typeof item === 'string' ? item.trim() : String(item).trim())
+      .filter(Boolean)
+      .join(', ');
+    return text || 'N/A';
+  }
+  return String(value);
+};
+
+const formatUploadStatus = (value: any) => {
+  if (!value) return 'Missing';
+  if (Array.isArray(value)) return value.filter(Boolean).length > 0 ? 'Uploaded' : 'Missing';
+  if (typeof value === 'string') return value.trim() ? 'Uploaded' : 'Missing';
+  return 'Uploaded';
+};
+
+const ProviderDetailModal = ({
+  provider, onClose, onApprove, onReject,
+}: {
+  provider: UserProfile;
+  onClose: () => void;
+  onApprove: () => Promise<void>;
+  onReject: (reason: string) => Promise<void>;
+}) => {
+  const [showApproveConfirm, setShowApproveConfirm] = useState(false);
+  const [showRejectConfirm, setShowRejectConfirm]   = useState(false);
+  const [actionLoading, setActionLoading]           = useState(false);
+
+  const verification = provider.verification_status || "pending";
+  const joinDate     = toDateSafe(provider.createdAt).toLocaleDateString();
+  const lastUpdated  = toDateSafe(provider.updatedAt).toLocaleDateString();
+  const providerName = formatProviderName(provider);
+  const formattedAddress = formatAddressText(provider.address);
+  const educationList = Array.isArray((provider as any).education) ? (provider as any).education : [];
+  const certificationList = Array.isArray((provider as any).certifications) ? (provider as any).certifications : [];
+  const experienceList = Array.isArray((provider as any).experience) ? (provider as any).experience : [];
+  const projectList = Array.isArray((provider as any).projects) ? (provider as any).projects : [];
+  const socialLinks = (provider as any).socialLinks || {};
+
+  const handleApproveConfirm = async () => {
+    setActionLoading(true);
+    try {
+      await onApprove();
+      setShowApproveConfirm(false);
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleRejectConfirm = async (reason: string) => {
+    setActionLoading(true);
+    try {
+      await onReject(reason);
+      setShowRejectConfirm(false);
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  return (
+    <>
+      <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 md:p-6">
+        <div className="absolute inset-0 bg-black/55 backdrop-blur-sm" onClick={onClose} />
+        <div className="relative z-10 w-full max-w-4xl bg-white rounded-3xl shadow-2xl border border-gray-200 max-h-[92vh] flex flex-col">
+          <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
+            <div>
+              <p className="text-sm uppercase tracking-[0.18em] text-gray-500 font-black">Provider Details</p>
+              <h2 className="mt-2 text-2xl font-black text-gray-900">{providerName}</h2>
+            </div>
+            <button onClick={onClose} className="w-10 h-10 rounded-full bg-gray-100 hover:bg-gray-200 flex items-center justify-center transition-colors">
+              <X className="w-4 h-4 text-gray-600" />
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-6 sm:p-8 space-y-6 min-h-0">
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="rounded-3xl border border-gray-100 bg-slate-50 p-5">
+                <p className="text-xs uppercase tracking-[0.18em] font-black text-gray-500 mb-3">Verification</p>
+                <span className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold ${verification === 'approved' ? 'bg-green-100 text-green-700' : verification === 'rejected' ? 'bg-red-100 text-red-700' : 'bg-yellow-100 text-yellow-700'}`}>
+                  <span className={`w-2.5 h-2.5 rounded-full ${verification === 'approved' ? 'bg-green-600' : verification === 'rejected' ? 'bg-red-600' : 'bg-yellow-600'}`} />
+                  {verification?.toUpperCase()}
+                </span>
+                <p className="mt-4 text-sm text-gray-600 leading-relaxed">
+                  This user is {provider.isVerified ? 'marked as verified' : 'not verified'} and requires admin approval before posting.
+                </p>
+              </div>
+              <div className="rounded-3xl border border-gray-100 bg-slate-50 p-5">
+                <p className="text-xs uppercase tracking-[0.18em] font-black text-gray-500 mb-3">Account info</p>
+                <div className="space-y-3 text-sm text-gray-700">
+                  <p><span className="font-semibold">Role:</span> {provider.role}</p>
+                  <p><span className="font-semibold">Joined:</span> {joinDate}</p>
+                  <p><span className="font-semibold">Last updated:</span> {lastUpdated}</p>
+                  <p><span className="font-semibold">Email:</span> {provider.email}</p>
+                  <p><span className="font-semibold">Phone:</span> {provider.phoneNumber || 'N/A'}</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="rounded-3xl border border-gray-100 p-5">
+                <p className="text-sm font-black text-gray-900 mb-3">Business Information</p>
+                <div className="space-y-2 text-sm text-gray-700">
+                  <p><span className="font-semibold">Name:</span> {providerName}</p>
+                  <p><span className="font-semibold">Bio:</span> {formatValueText(provider.bio)}</p>
+                  <p><span className="font-semibold">Address:</span> {formattedAddress}</p>
+                  <p><span className="font-semibold">Services:</span> {Array.isArray((provider as any).availableServices) ? (provider as any).availableServices.join(', ') : Array.isArray((provider as any).services) ? (provider as any).services.join(', ') : 'N/A'}</p>
+                </div>
+              </div>
+              <div className="rounded-3xl border border-gray-100 p-5">
+                <p className="text-sm font-black text-gray-900 mb-3">Identity Verification</p>
+                <div className="space-y-2 text-sm text-gray-700">
+                  <p><span className="font-semibold">ID Type:</span> {formatValueText(provider.idType)}</p>
+                  <p><span className="font-semibold">ID Number:</span> {formatValueText(provider.idNumber)}</p>
+                  <p><span className="font-semibold">ID Front:</span> {formatUploadStatus(provider.idFrontImage)}</p>
+                  <p><span className="font-semibold">ID Back:</span> {formatUploadStatus(provider.idBackImage)}</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="rounded-3xl border border-gray-100 p-5">
+                <p className="text-sm font-black text-gray-900 mb-3">Education & Certifications</p>
+                <div className="space-y-3 text-sm text-gray-700">
+                  {educationList.length === 0 && certificationList.length === 0 ? (
+                    <p className="text-gray-500">No education or certification details added yet.</p>
+                  ) : (
+                    <>
+                      {educationList.slice(0, 3).map((item: any, index: number) => (
+                        <div key={index} className="rounded-xl border border-gray-200 p-3 bg-slate-50">
+                          <p className="font-semibold text-gray-900">{item.degree || 'Qualification'}</p>
+                          <p>{item.institution || 'Institution'}{item.fieldOfStudy ? ` • ${item.fieldOfStudy}` : ''}</p>
+                          {item.attachmentUrl && <a href={item.attachmentUrl} target="_blank" rel="noreferrer" className="text-[#0072D1] underline text-xs">View attachment</a>}
+                        </div>
+                      ))}
+                      {certificationList.slice(0, 3).map((item: any, index: number) => (
+                        <div key={`cert-${index}`} className="rounded-xl border border-gray-200 p-3 bg-slate-50">
+                          <p className="font-semibold text-gray-900">{item.title || 'Certification'}</p>
+                          <p>{item.issuedBy || 'Issuer'}{item.issueDate ? ` • ${item.issueDate}` : ''}</p>
+                          {item.attachmentUrl && <a href={item.attachmentUrl} target="_blank" rel="noreferrer" className="text-[#0072D1] underline text-xs">View proof</a>}
+                        </div>
+                      ))}
+                    </>
+                  )}
+                </div>
+              </div>
+              <div className="rounded-3xl border border-gray-100 p-5">
+                <p className="text-sm font-black text-gray-900 mb-3">Experience, Projects & Links</p>
+                <div className="space-y-3 text-sm text-gray-700">
+                  {experienceList.length === 0 && projectList.length === 0 && Object.keys(socialLinks).length === 0 ? (
+                    <p className="text-gray-500">No work history, projects, or social links added yet.</p>
+                  ) : (
+                    <>
+                      {experienceList.slice(0, 2).map((item: any, index: number) => (
+                        <div key={index} className="rounded-xl border border-gray-200 p-3 bg-slate-50">
+                          <p className="font-semibold text-gray-900">{item.role || 'Role'}</p>
+                          <p>{item.company || 'Company'}{item.duration ? ` • ${item.duration}` : ''}</p>
+                        </div>
+                      ))}
+                      {projectList.slice(0, 2).map((item: any, index: number) => (
+                        <div key={`proj-${index}`} className="rounded-xl border border-gray-200 p-3 bg-slate-50">
+                          <p className="font-semibold text-gray-900">{item.title || 'Project'}</p>
+                          <p>{item.client || 'Client'}{item.projectDate ? ` • ${item.projectDate}` : ''}</p>
+                          {item.projectUrl && <a href={item.projectUrl} target="_blank" rel="noreferrer" className="text-[#0072D1] underline text-xs">Open project</a>}
+                        </div>
+                      ))}
+                      {Object.keys(socialLinks).length > 0 && (
+                        <div className="rounded-xl border border-gray-200 p-3 bg-slate-50">
+                          <p className="font-semibold text-gray-900 mb-1">Social links</p>
+                          <div className="flex flex-wrap gap-2 text-xs">
+                            {Object.entries(socialLinks).filter(([, value]) => typeof value === 'string' && value.trim()).map(([key, value]) => (
+                              <a key={key} href={String(value)} target="_blank" rel="noreferrer" className="text-[#0072D1] underline">{key}</a>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Footer action buttons */}
+          <div className="flex flex-col gap-3 sm:flex-row items-center justify-end border-t border-gray-100 p-4 bg-white rounded-b-3xl">
+            <button
+              onClick={onClose}
+              className="w-full sm:w-auto px-5 py-3 rounded-full border border-gray-200 text-gray-600 font-bold hover:bg-gray-50 transition-colors"
+            >
+              Close
+            </button>
+            {verification !== "approved" && (
+              <button
+                onClick={() => setShowApproveConfirm(true)}
+                disabled={actionLoading}
+                className="w-full sm:w-auto px-5 py-3 rounded-full bg-[#0072D1] text-white font-bold hover:bg-black transition-colors disabled:opacity-50"
+              >
+                Approve
+              </button>
+            )}
+            <button
+              onClick={() => setShowRejectConfirm(true)}
+              disabled={actionLoading}
+              className="w-full sm:w-auto px-5 py-3 rounded-full bg-red-500 text-white font-bold hover:bg-red-600 transition-colors disabled:opacity-50"
+            >
+              Reject
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Approve Confirmation Modal ── */}
+      <ConfirmationModal
+        isOpen={showApproveConfirm}
+        onClose={() => !actionLoading && setShowApproveConfirm(false)}
+        onConfirm={handleApproveConfirm}
+        title="Confirm Approval"
+        message="Are you sure you want to approve this provider account? This will activate their profile and allow them to post."
+        confirmLabel="Confirm Approve"
+        confirmColor="bg-[#0072D1]"
+        loading={actionLoading}
+        icon={CheckCircle}
+      />
+
+      {/* ── Reject Reason Modal ── */}
+      <RejectReasonModal
+        isOpen={showRejectConfirm}
+        onClose={() => !actionLoading && setShowRejectConfirm(false)}
+        onConfirm={handleRejectConfirm}
+        loading={actionLoading}
+      />
+    </>
+  );
+};
 
 const PostDetailModal = ({
   postId, postData, postStatus, onClose, onApprove, onDecline, viewOnly = false,
@@ -1218,7 +2078,7 @@ const PostsTable = ({
 
 // ─── Post Management Section ──────────────────────────────────────────────────
 
-const PostManagement = ({ posts }: { posts: Post[] }) => {
+const PostManagement = ({ posts, loading }: { posts: Post[]; loading: boolean }) => {
   const [tab, setTab] = useState<"all" | "pending" | "approved" | "in_progress">("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
@@ -1241,6 +2101,15 @@ const PostManagement = ({ posts }: { posts: Post[] }) => {
                             posts.filter((p) => p.status === "rejected");
 
   const selectedPost = posts.find((p) => p.id === selectedId);
+
+  // Mark post as viewed when modal opens (for non-pending posts in post management)
+  useEffect(() => {
+    if (selectedId && selectedPost && selectedPost.status !== "pending" && !selectedPost.isAdminViewed) {
+      adminService.markPostAsViewed(selectedId).catch((err) => {
+        console.error("Failed to mark post as viewed:", err);
+      });
+    }
+  }, [selectedId, selectedPost]);
 
   return (
     <>
@@ -1301,7 +2170,9 @@ const PostManagement = ({ posts }: { posts: Post[] }) => {
               </div>
             ))}
           </div>
-          {visiblePosts.length === 0 ? (
+          {loading ? (
+            <div className="flex items-center justify-center py-16"><Loader className="w-6 h-6 text-[#0072D1] animate-spin" /></div>
+          ) : visiblePosts.length === 0 ? (
             <div className="py-16 text-center"><p className="text-sm text-gray-400 font-medium">No posts found.</p></div>
           ) : (
             <PostsTable posts={visiblePosts} onRowClick={(id) => setSelectedId(id)} clickableRows />
@@ -1317,15 +2188,29 @@ const PostManagement = ({ posts }: { posts: Post[] }) => {
 
 // ─── Approval Section ─────────────────────────────────────────────────────────
 
-const Approval = ({ posts, onPostsChange }: { posts: Post[]; onPostsChange: () => void }) => {
+const Approval = ({ posts, loading }: { posts: Post[]; loading: boolean }) => {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
   const [showRejectModal, setShowRejectModal] = useState(false);
   const [pendingRejectId, setPendingRejectId] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
+  const [approvalSuccessModal, setApprovalSuccessModal] = useState(false);
+  const [approvalErrorModal, setApprovalErrorModal] = useState(false);
+  const [rejectionSuccessModal, setRejectionSuccessModal] = useState(false);
+  const [rejectionErrorModal, setRejectionErrorModal] = useState(false);
+  const [reasonErrorModal, setReasonErrorModal] = useState(false);
 
   const pendingPosts = posts.filter((p) => p.status === "pending");
   const selectedPost = pendingPosts.find((p) => p.id === selectedId);
+
+  // Mark post as viewed when modal opens
+  useEffect(() => {
+    if (selectedId && selectedPost && !selectedPost.isAdminViewed) {
+      adminService.markPostAsViewed(selectedId).catch((err) => {
+        console.error("Failed to mark post as viewed:", err);
+      });
+    }
+  }, [selectedId, selectedPost]);
 
   const handleApprove = async () => {
     if (!selectedId) return;
@@ -1355,19 +2240,21 @@ const Approval = ({ posts, onPostsChange }: { posts: Post[]; onPostsChange: () =
         console.warn("⚠️ Cannot send notification: serviceProviderId is missing from post");
       }
       
-      alert("Post approved successfully!");
+      setApprovalSuccessModal(true);
       setSelectedId(null);
-      onPostsChange();
     } catch (err) {
       console.error("Error approving post:", err);
-      alert("Failed to approve post");
+      setApprovalErrorModal(true);
     } finally {
       setActionLoading(false);
     }
   };
 
   const handleRejectConfirm = async () => {
-    if (!pendingRejectId || !rejectionReason.trim()) { alert("Please provide a rejection reason"); return; }
+    if (!pendingRejectId || !rejectionReason.trim()) { 
+      setReasonErrorModal(true);
+      return; 
+    }
     
     // Capture post data BEFORE any state mutation
     const targetPost = posts.find((p) => p.id === pendingRejectId);
@@ -1399,12 +2286,14 @@ const Approval = ({ posts, onPostsChange }: { posts: Post[]; onPostsChange: () =
         console.warn("⚠️ Cannot send notification: serviceProviderId is missing from post");
       }
       
-      alert("Post rejected successfully!");
-      setShowRejectModal(false); setRejectionReason(""); setPendingRejectId(null); setSelectedId(null);
-      onPostsChange();
+      setRejectionSuccessModal(true);
+      setShowRejectModal(false); 
+      setRejectionReason(""); 
+      setPendingRejectId(null); 
+      setSelectedId(null);
     } catch (err) {
       console.error("Error rejecting post:", err);
-      alert("Failed to reject post");
+      setRejectionErrorModal(true);
     } finally {
       setActionLoading(false);
     }
@@ -1418,7 +2307,9 @@ const Approval = ({ posts, onPostsChange }: { posts: Post[]; onPostsChange: () =
           <p className="text-sm text-gray-400 font-medium mt-0.5">Review and approve service provider posts before they go live.</p>
         </div>
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-          {pendingPosts.length === 0 ? (
+          {loading ? (
+            <div className="flex items-center justify-center py-16"><Loader className="w-6 h-6 text-[#0072D1] animate-spin" /></div>
+          ) : pendingPosts.length === 0 ? (
             <div className="py-16 text-center"><p className="text-sm text-gray-400 font-medium">No pending posts awaiting approval.</p></div>
           ) : (
             <PostsTable posts={pendingPosts} onRowClick={(id) => setSelectedId(id)} clickableRows />
@@ -1446,6 +2337,66 @@ const Approval = ({ posts, onPostsChange }: { posts: Post[]; onPostsChange: () =
           </div>
         </div>
       )}
+
+      {/* Approval Success Modal */}
+      <ConfirmationModal
+        isOpen={approvalSuccessModal}
+        onClose={() => setApprovalSuccessModal(false)}
+        onConfirm={() => setApprovalSuccessModal(false)}
+        title="Post Approved"
+        message="The post has been approved successfully. The provider will be notified and the post will appear in public listings."
+        confirmLabel="Done"
+        confirmColor="bg-green-500"
+        icon={CheckCircle}
+      />
+
+      {/* Approval Error Modal */}
+      <ConfirmationModal
+        isOpen={approvalErrorModal}
+        onClose={() => setApprovalErrorModal(false)}
+        onConfirm={() => setApprovalErrorModal(false)}
+        title="Approval Failed"
+        message="An error occurred while approving the post. Please try again."
+        confirmLabel="Try Again"
+        confirmColor="bg-red-500"
+        icon={AlertCircle}
+      />
+
+      {/* Rejection Success Modal */}
+      <ConfirmationModal
+        isOpen={rejectionSuccessModal}
+        onClose={() => setRejectionSuccessModal(false)}
+        onConfirm={() => setRejectionSuccessModal(false)}
+        title="Post Rejected"
+        message="The post has been rejected successfully. The provider will receive a notification with the rejection reason and can resubmit after making changes."
+        confirmLabel="Done"
+        confirmColor="bg-green-500"
+        icon={CheckCircle}
+      />
+
+      {/* Rejection Error Modal */}
+      <ConfirmationModal
+        isOpen={rejectionErrorModal}
+        onClose={() => setRejectionErrorModal(false)}
+        onConfirm={() => setRejectionErrorModal(false)}
+        title="Rejection Failed"
+        message="An error occurred while rejecting the post. Please try again."
+        confirmLabel="Try Again"
+        confirmColor="bg-red-500"
+        icon={AlertCircle}
+      />
+
+      {/* Reason Error Modal */}
+      <ConfirmationModal
+        isOpen={reasonErrorModal}
+        onClose={() => setReasonErrorModal(false)}
+        onConfirm={() => setReasonErrorModal(false)}
+        title="Rejection Reason Required"
+        message="Please provide a reason for rejecting this post. The provider needs to understand why it was rejected."
+        confirmLabel="Got It"
+        confirmColor="bg-orange-500"
+        icon={AlertCircle}
+      />
     </>
   );
 };
@@ -1457,31 +2408,110 @@ const AdminDashboard: React.FC = () => {
   const [sidebarOpen, setSidebar] = useState(false);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
+  const [selectedProvider, setSelectedProvider] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [subscriptionAttempt, setSubscriptionAttempt] = useState(0);
 
-  const loadData = async () => {
-    try {
-      setLoading(true);
-      setError(null);
+  useEffect(() => {
+    let active = true;
+    let failed = false;
+    let usersLoaded = false;
+    let postsLoaded = false;
+    let unsubscribeUsers = () => {};
+    let unsubscribePosts = () => {};
 
-      // Fetch in parallel — both use simple getDocs with no composite index
-      const [fetchedUsers, fetchedPosts] = await Promise.all([
-        fetchAllUsers(),
-        fetchAllPosts(),
-      ]);
-
-      setUsers(fetchedUsers);
-      setPosts(fetchedPosts);
-    } catch (err: any) {
-      console.error("Dashboard fetch error:", err);
-      setError(err?.message || "Failed to load dashboard data. Check Firestore rules.");
-    } finally {
+    const handleError = (reason: Error) => {
+      if (!active || failed) return;
+      failed = true;
+      console.error("Dashboard subscription error:", reason);
+      unsubscribeUsers();
+      unsubscribePosts();
+      setError(reason.message || "Failed to load dashboard data. Check Firestore rules.");
       setLoading(false);
+    };
+
+    try {
+      unsubscribeUsers = onSnapshot(
+        collection(db, "users"),
+        (snapshot) => {
+          if (!active || failed) return;
+          setUsers(snapshot.docs.map((userDoc) => {
+            const data = userDoc.data();
+            return {
+              ...data,
+              uid: userDoc.id,
+              email: data.email || "",
+              role: data.role || "",
+              displayName: data.displayName || data.email || "",
+              createdAt: toDateSafe(data.createdAt),
+              updatedAt: toDateSafe(data.updatedAt),
+            } as UserProfile;
+          }));
+          usersLoaded = true;
+          if (postsLoaded) setLoading(false);
+        },
+        handleError
+      );
+
+      unsubscribePosts = onSnapshot(
+        collection(db, "posts"),
+        (snapshot) => {
+          if (!active || failed) return;
+          const currentPosts = snapshot.docs.map((postDoc) => {
+            const data = postDoc.data();
+            return {
+              ...data,
+              id: postDoc.id,
+              createdAt: toDateSafe(data.createdAt),
+              updatedAt: toDateSafe(data.updatedAt),
+            } as Post;
+          });
+          currentPosts.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+          setPosts(currentPosts);
+          postsLoaded = true;
+          if (usersLoaded) setLoading(false);
+        },
+        handleError
+      );
+    } catch (reason) {
+      handleError(reason instanceof Error ? reason : new Error("Failed to subscribe to dashboard data."));
+    }
+
+    return () => {
+      active = false;
+      unsubscribeUsers();
+      unsubscribePosts();
+    };
+  }, [subscriptionAttempt]);
+
+  const retrySubscriptions = () => {
+    setError(null);
+    setLoading(true);
+    setSubscriptionAttempt((attempt) => attempt + 1);
+  };
+
+  const handleProviderModalOpen = (provider: UserProfile) => {
+    setSelectedProvider(provider);
+    // Mark provider as viewed
+    if (provider.uid && !provider.isAdminViewed) {
+      adminService.markProviderAsViewed(provider.uid).catch((err) => {
+        console.error("Failed to mark provider as viewed:", err);
+      });
     }
   };
 
-  useEffect(() => { loadData(); }, []);
+  const handleProviderModalClose = () => setSelectedProvider(null);
+
+  const liveSelectedProvider = selectedProvider
+    ? users.find((user) => user.uid === selectedProvider.uid) ?? null
+    : null;
+  const unseenPostsCount = posts.filter((post) => post.status === "pending" && !post.isAdminViewed).length;
+  const unseenProvidersCount = users.filter((user) =>
+    user.role === "service_provider" &&
+    user.verification_status === "pending" &&
+    !user.isAdminViewed
+  ).length;
 
   const totalUsers     = users.length;
   const totalProviders = users.filter((u) => u.role === "service_provider").length;
@@ -1489,14 +2519,15 @@ const AdminDashboard: React.FC = () => {
   const pendingPosts   = posts.filter((p) => p.status === "pending").length;
   const approvedPosts  = posts.filter((p) => p.status === "approved").length;
   const rejectedPosts  = posts.filter((p) => p.status === "rejected").length;
+  const pendingProviders = users.filter((u) => u.role === "service_provider" && u.verification_status === "pending").length;
 
   const navItems: { key: Section; label: string; icon: any; badge?: number }[] = [
     { key: "overview",  label: "Overview",         icon: LayoutDashboard },
-    { key: "providers", label: "Service Providers", icon: UserCheck },
+    { key: "providers", label: "Service Providers", icon: UserCheck, badge: unseenProvidersCount > 0 ? unseenProvidersCount : undefined },
     { key: "customers", label: "Customers",         icon: Users },
     { key: "posts",     label: "Post Management",   icon: ClipboardList },
-    { key: "approval",  label: "Approval",          icon: CheckSquare, badge: pendingPosts },
-    { key: "bookings",  label: "Bookings", icon: CalendarCheck },
+    { key: "approval",  label: "Approval",          icon: CheckSquare, badge: unseenPostsCount > 0 ? unseenPostsCount : undefined },
+    { key: "bookings",  label: "Appointments", icon: CalendarCheck },
   ];
 
   const renderContent = () => {
@@ -1505,7 +2536,7 @@ const AdminDashboard: React.FC = () => {
         <div className="flex flex-col items-center justify-center h-64 gap-4">
           <AlertCircle className="w-10 h-10 text-red-400" />
           <p className="text-sm font-bold text-red-500 text-center max-w-md">{error}</p>
-          <button onClick={loadData} className="px-4 py-2 bg-[#0072D1] text-white text-sm font-bold rounded-xl hover:bg-blue-700 transition-colors">
+          <button onClick={retrySubscriptions} className="px-4 py-2 bg-[#0072D1] text-white text-sm font-bold rounded-xl hover:bg-blue-700 transition-colors">
             Retry
           </button>
         </div>
@@ -1518,22 +2549,49 @@ const AdminDashboard: React.FC = () => {
           <Overview
             totalUsers={totalUsers} totalProviders={totalProviders} totalSeekers={totalSeekers}
             pendingPosts={pendingPosts} approvedPosts={approvedPosts} rejectedPosts={rejectedPosts}
-            loading={loading} posts={posts} users={users} onRefresh={loadData}
+            loading={loading} posts={posts} users={users}
           />
         );
       case "providers":
         return (
-          <UsersSection
-            title="Service Provider Management"
-            subtitle="Audit and verify service providers on the platform."
-            roleFilter="service_provider"
-            users={users} loading={loading}
-            statsCards={[
-              { label: "Active Providers",       value: totalProviders.toString(),                     sub: `+${Math.floor(totalProviders * 0.12)} this month`, subColor: "text-green-500" },
-              { label: "Verified Providers",     value: Math.floor(totalProviders * 0.95).toString(), sub: "+5.1%",                     subColor: "text-green-500" },
-              { label: "Approved Posts",         value: approvedPosts.toString(),                      sub: "Live on platform",          subColor: "text-gray-400" },
-            ]}
-          />
+          <>
+            <ProviderManagement
+              users={users}
+              loading={loading}
+              onViewDetails={handleProviderModalOpen}
+            />
+            {liveSelectedProvider && (
+              <ProviderDetailModal
+                provider={liveSelectedProvider}
+                onClose={handleProviderModalClose}
+                onApprove={async () => {
+                  try {
+                    await adminService.approveProvider(liveSelectedProvider.uid, 'admin', 'Admin');
+                    await notificationService.createProviderVerifiedNotification(
+                      liveSelectedProvider.uid,
+                      liveSelectedProvider.displayName || liveSelectedProvider.email || 'Provider'
+                    );
+                    handleProviderModalClose();
+                  } catch (err) {
+                    console.error(err);
+                  }
+                }}
+                onReject={async (reason: string) => {
+                  try {
+                    await adminService.rejectProvider(liveSelectedProvider.uid, 'admin', 'Admin', reason);
+                    await notificationService.createProviderRejectedNotification(
+                      liveSelectedProvider.uid,
+                      liveSelectedProvider.displayName || liveSelectedProvider.email || 'Provider',
+                      reason
+                    );
+                    handleProviderModalClose();
+                  } catch (err) {
+                    console.error(err);
+                  }
+                }}
+              />
+            )}
+          </>
         );
       case "customers":
         return (
@@ -1551,9 +2609,9 @@ const AdminDashboard: React.FC = () => {
           />
         );
       case "posts":
-        return <PostManagement posts={posts} />;
+        return <PostManagement posts={posts} loading={loading} />;
       case "approval":
-        return <Approval posts={posts} onPostsChange={loadData} />;
+        return <Approval posts={posts} loading={loading} />;
       case "bookings":
         return <AdminBookingsOverview />;
     }

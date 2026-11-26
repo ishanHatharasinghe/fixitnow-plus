@@ -15,7 +15,7 @@ const CancelReasonModal: React.FC<CancelReasonModalProps> = ({
   isOpen,
   onClose,
   onSubmit,
-  title = "Cancel Booking",
+  title = "Cancel Appointment",
   placeholder = "Please provide a reason for cancellation...",
   confirmText = "Confirm Cancellation",
   warningText = "This action will notify the other party about the cancellation.",

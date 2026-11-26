@@ -21,6 +21,8 @@ import {
   ChevronRight,
   ChevronDown,
   Calendar,
+  Clock,
+  AlertCircle,
 } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import MessagingUI from "./MessagingUI";
@@ -28,6 +30,7 @@ import BookingCalendar from "./BookingCalendar";
 import { notificationService, type AppNotification } from "../services/notificationService";
 import { searchService, type SearchResult } from "../services/searchService";
 import { bookingService, type Booking } from "../services/bookingService";
+import { RiVerifiedBadgeFill } from "react-icons/ri";
 
 const Navbar: React.FC = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -138,12 +141,12 @@ const Navbar: React.FC = () => {
         return;
       }
 
-      if (notif.type === "post_approved" || notif.type === "post_declined") {
-        navigate("/profile");
+      if (notif.type === "post_approved" || notif.type === "post_declined" || notif.type === "provider_verified" || notif.type === "provider_rejected") {
+        navigate(userRole === 'admin' ? "/profile" : "/profile");
         return;
       }
 
-      if (notif.type === "booking_approved" || notif.type === "booking_declined" || notif.type === "booking_request" || notif.type === "booking_cancelled") {
+      if (notif.type === "booking_approved" || notif.type === "booking_declined" || notif.type === "booking_request" || notif.type === "booking_cancelled" || notif.type === "booking_reminder" || notif.type === "booking_overdue") {
         navigate("/bookings");
         return;
       }
@@ -368,19 +371,21 @@ const Navbar: React.FC = () => {
     );
   };
 
-  const handleNavigation = (sectionId: string) => {
-    const el = document.getElementById(sectionId);
+  const scrollToSection = (sectionId: string) => {
+    const element = document.getElementById(sectionId);
+    if (!element) return;
 
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth" });
+    const navbarHeight = document.querySelector("nav")?.getBoundingClientRect().height ?? 0;
+    const top = window.scrollY + element.getBoundingClientRect().top - navbarHeight;
+    window.scrollTo({ top, behavior: "smooth" });
+  };
+
+  const handleNavigation = (sectionId: string) => {
+    if (document.getElementById(sectionId)) {
+      scrollToSection(sectionId);
     } else if (location.pathname !== "/") {
       navigate("/");
-      setTimeout(() => {
-        const element = document.getElementById(sectionId);
-        if (element) {
-          element.scrollIntoView({ behavior: "smooth" });
-        }
-      }, 100);
+      setTimeout(() => scrollToSection(sectionId), 100);
     }
   };
 
@@ -509,25 +514,30 @@ const Navbar: React.FC = () => {
   };
 
   const getNotifIcon = (type: string) => {
+    if (type === "provider_verified") return <RiVerifiedBadgeFill className="w-4 h-4 text-green-600" />;
     if (type === "post_approved") return <CircleCheck className="w-4 h-4 text-green-600" />;
     if (type === "booking_approved") return <CalendarCheck className="w-4 h-4 text-green-600" />;
+    if (type === "booking_reminder") return <Clock className="w-4 h-4 text-amber-600" />;
+    if (type === "booking_overdue") return <AlertCircle className="w-4 h-4 text-red-600" />;
     if (type === "booking_request") return <BookUp className="w-4 h-4 text-purple-600" />;
     if (type === "new_message") return <MessageSquareWarning className="w-4 h-4 text-blue-600" />;
-    if (type === "post_declined" || type === "booking_declined") return <BadgeX className="w-4 h-4 text-red-500" />;
+    if (type === "post_declined" || type === "booking_declined" || type === "provider_rejected") return <BadgeX className="w-4 h-4 text-red-500" />;
     return <BadgeX className="w-4 h-4 text-red-500" />;
   };
 
   const getNotifIconBg = (type: string) => {
-    if (type === "post_approved" || type === "booking_approved") return "bg-green-100";
+    if (type === "post_approved" || type === "booking_approved" || type === "provider_verified") return "bg-green-100";
+    if (type === "booking_reminder") return "bg-amber-100";
+    if (type === "booking_overdue") return "bg-red-100";
     if (type === "booking_request") return "bg-purple-100";
     if (type === "new_message") return "bg-blue-100";
-    if (type === "post_declined" || type === "booking_declined") return "bg-red-100";
+    if (type === "post_declined" || type === "booking_declined" || type === "provider_rejected") return "bg-red-100";
     return "bg-red-100";
   };
 
   const getNotifActionLabel = (type: string) => {
     if (type === "new_message") return "Open conversation";
-    if (type === "booking_request") return "View booking";
+    if (type === "booking_request" || type === "booking_reminder" || type === "booking_overdue") return "View appointment";
     if (type === "post_approved" || type === "booking_approved") return "View details";
     if (type === "post_declined" || type === "booking_declined") return "View details";
     return "View details";
@@ -648,6 +658,10 @@ const Navbar: React.FC = () => {
                 ? "text-blue-500 group-hover:text-blue-700"
                 : notif.type === "booking_request"
                 ? "text-purple-500 group-hover:text-purple-700"
+                : notif.type === "booking_reminder"
+                ? "text-amber-600 group-hover:text-amber-700"
+                : notif.type === "booking_overdue"
+                ? "text-red-500 group-hover:text-red-700"
                 : notif.type === "post_approved" || notif.type === "booking_approved"
                 ? "text-green-500 group-hover:text-green-700"
                 : "text-red-400 group-hover:text-red-600"
@@ -927,14 +941,14 @@ const Navbar: React.FC = () => {
                     onClick={() => navigate("/bookings")}
                   >
                     <Bell className="w-4 h-4" />
-                    <span className="relative z-10">Bookings</span>
+                    <span className="relative z-10">Appointments</span>
                     <div className="absolute inset-0 bg-white/20 transform -skew-x-12 -translate-x-full group-hover:translate-x-full transition-transform duration-700" />
                   </button>
                 )}
 
                 
 
-                {(userRole === "service_provider" || userRole === "admin") && (
+                {(userRole === "service_provider" ) && (
                   <button
                     className="relative overflow-hidden flex items-center gap-1.5 bg-[#0072D1] text-white px-4 py-2 rounded-lg font-semibold text-sm shadow-sm transition-all duration-300 hover:bg-[#005baa] hover:shadow-md hover:shadow-[#0072D1]/20 active:scale-95 group"
                     onClick={() => navigate("/add-post")}
@@ -1401,7 +1415,7 @@ const Navbar: React.FC = () => {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between p-6 border-b border-gray-200 sticky top-0 bg-white">
-              <h2 className="text-xl font-bold text-gray-900">Booking Calendar</h2>
+              <h2 className="text-xl font-bold text-gray-900">Appointment Calendar</h2>
               <button
                 onClick={() => setIsCalendarModalOpen(false)}
                 className="p-1 hover:bg-gray-100 rounded-lg transition-colors"

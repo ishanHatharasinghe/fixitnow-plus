@@ -32,7 +32,7 @@ const RoleBasedRoute: React.FC<RoleBasedRouteProps> = ({
 
   // If user is not signed in, redirect to sign-in page
   if (!currentUser) {
-    return <Navigate to={redirectTo || '/select-role'} state={{ from: location }} replace />;
+  return <Navigate to={redirectTo || '/selectrole'} state={{ from: location }} replace />;
   }
 
   // If user role is not in the allowed roles
@@ -44,15 +44,15 @@ const RoleBasedRoute: React.FC<RoleBasedRouteProps> = ({
     
     // Otherwise, redirect to an appropriate page based on user role
     if (userRole === 'seeker') {
-      return <Navigate to="/seeker/dashboard" replace />;
+      return <Navigate to="/" replace />;
     } else if (userRole === 'service_provider') {
-      return <Navigate to="/service-provider/dashboard" replace />;
+      return <Navigate to="/profile" replace />;
     } else if (userRole === 'admin') {
       return <Navigate to="/admin/dashboard" replace />;
     }
     
     // Default fallback
-    return <Navigate to="/select-role" replace />;
+    return <Navigate to="/selectrole" replace />;
   }
 
   // If user has the correct role, show the children

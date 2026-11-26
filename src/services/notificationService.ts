@@ -31,6 +31,7 @@ import {
   query,
   where,
   onSnapshot,
+  runTransaction,
   writeBatch,
   serverTimestamp,
   Timestamp,
@@ -40,7 +41,9 @@ import { db } from "../firebase";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-export type NotificationType = "post_approved" | "post_declined" | "booking_approved" | "booking_declined" | "booking_request" | "booking_cancelled" | "new_message";
+export type NotificationType = "post_approved" | "post_declined" | "provider_verified" | "provider_rejected" | "booking_approved" | "booking_declined" | "booking_request" | "booking_cancelled" | "booking_reminder" | "booking_overdue" | "new_message";
+
+export type AppointmentReminderStage = "day_before" | "three_hours" | "overdue";
 
 export interface AppNotification {
   id: string;
@@ -52,6 +55,8 @@ export interface AppNotification {
   postTitle?: string;
   conversationId?: string;
   senderName?: string;
+  bookingId?: string;
+  reminderStage?: AppointmentReminderStage;
   read: boolean;
   createdAt: Date;
 }
@@ -80,6 +85,8 @@ function docToNotification(snap: any): AppNotification {
     postTitle: d.postTitle ?? "",
     conversationId: d.conversationId ?? "",
     senderName: d.senderName ?? "",
+    bookingId: d.bookingId ?? "",
+    reminderStage: d.reminderStage,
     read: d.read ?? false,
     createdAt: toDate(d.createdAt),
   };
@@ -93,6 +100,85 @@ function sortNewest(notifs: AppNotification[]): AppNotification[] {
 // ─── Service ──────────────────────────────────────────────────────────────────
 
 export const notificationService = {
+
+  async sendAppointmentReminderIfDue(
+    bookingId: string,
+    stage: AppointmentReminderStage
+  ): Promise<void> {
+    const bookingRef = doc(db, "bookings", bookingId);
+
+    await runTransaction(db, async (transaction) => {
+      const bookingSnapshot = await transaction.get(bookingRef);
+      if (!bookingSnapshot.exists()) return;
+
+      const booking = bookingSnapshot.data();
+      if (booking.status !== "approved") return;
+
+      const appointmentDate = booking.bookingDate instanceof Timestamp
+        ? booking.bookingDate.toDate()
+        : new Date(booking.bookingDate);
+      const appointmentTime = appointmentDate.getTime();
+      if (!Number.isFinite(appointmentTime)) return;
+
+      const now = Date.now();
+      const dayBeforeField = "reminderDayBeforeSent";
+      const threeHoursField = "reminderThreeHoursSent";
+      const overdueField = "overdueReminderSent";
+      const markerField = stage === "day_before"
+        ? dayBeforeField
+        : stage === "three_hours"
+        ? threeHoursField
+        : overdueField;
+
+      const isDue = stage === "day_before"
+        ? now >= appointmentTime - 24 * 60 * 60 * 1000 && now < appointmentTime - 3 * 60 * 60 * 1000
+        : stage === "three_hours"
+        ? now >= appointmentTime - 3 * 60 * 60 * 1000 && now < appointmentTime
+        : now >= appointmentTime;
+
+      if (!isDue || booking[markerField] === true) return;
+
+      const recipients = Array.from(new Set([booking.customerId, booking.providerId])).filter(Boolean);
+      if (recipients.length === 0) return;
+
+      const formattedDate = appointmentDate.toLocaleString();
+      const title = stage === "day_before"
+        ? "Appointment Reminder (24 Hours)"
+        : stage === "three_hours"
+        ? "Appointment in 3 Hours"
+        : "Appointment Overdue";
+
+      transaction.update(bookingRef, { [markerField]: true });
+
+      recipients.forEach((recipientId) => {
+        const isCustomer = recipientId === booking.customerId;
+        const message = stage === "overdue"
+          ? isCustomer
+            ? `Your appointment scheduled for ${formattedDate} is now overdue. Please contact the service provider or update the appointment status.`
+            : `The appointment with ${booking.customerName || "your customer"}, scheduled for ${formattedDate}, is now overdue. Please contact the customer or update the appointment status.`
+          : isCustomer
+          ? `Your appointment is scheduled for ${formattedDate}. Please be ready for the service provider.`
+          : `You have an appointment with ${booking.customerName || "your customer"} scheduled for ${formattedDate}.`;
+        const notificationRef = doc(
+          db,
+          "notifications",
+          `booking-${bookingId}-${stage}-${recipientId}`
+        );
+
+        transaction.set(notificationRef, {
+          recipientId,
+          type: stage === "overdue" ? "booking_overdue" : "booking_reminder",
+          title,
+          message,
+          bookingId,
+          postId: bookingId,
+          reminderStage: stage,
+          read: false,
+          createdAt: serverTimestamp(),
+        });
+      });
+    });
+  },
 
   /**
    * Called by admin when a post is APPROVED.
@@ -131,6 +217,35 @@ export const notificationService = {
       message: `Your post "${postTitle}" was not approved. Reason: ${reason}`,
       postId,
       postTitle,
+      read: false,
+      createdAt: serverTimestamp(),
+    });
+  },
+
+  async createProviderVerifiedNotification(
+    recipientId: string,
+    providerName: string
+  ): Promise<void> {
+    await addDoc(notificationsCol, {
+      recipientId,
+      type: "provider_verified" as NotificationType,
+      title: "Account Verified",
+      message: `Congratulations ${providerName}, your provider account has been verified and you can now create posts.`,
+      read: false,
+      createdAt: serverTimestamp(),
+    });
+  },
+
+  async createProviderRejectedNotification(
+    recipientId: string,
+    providerName: string,
+    reason: string
+  ): Promise<void> {
+    await addDoc(notificationsCol, {
+      recipientId,
+      type: "provider_rejected" as NotificationType,
+      title: "Provider Verification Rejected",
+      message: `Your provider verification request was rejected. Reason: ${reason}`,
       read: false,
       createdAt: serverTimestamp(),
     });

@@ -34,7 +34,7 @@ const VerifyYourIdPage = () => {
 
   // Validation function
   const validate = () => {
-    let newErrors: Partial<Record<keyof IdVerificationFormData, string>> = {};
+    const newErrors: Partial<Record<keyof IdVerificationFormData, string>> = {};
     if (!localData.idNumber.trim()) {
       newErrors.idNumber = "ID number is required";
     }

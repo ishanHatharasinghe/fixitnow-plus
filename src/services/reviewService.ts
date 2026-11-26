@@ -1,4 +1,4 @@
-import { collection, doc, getDoc, setDoc, updateDoc, deleteDoc, query, where, getDocs, orderBy, Timestamp } from 'firebase/firestore';
+import { collection, doc, getDoc, setDoc, updateDoc, deleteDoc, query, where, getDocs, orderBy, Timestamp, onSnapshot, type Unsubscribe } from 'firebase/firestore';
 import { db } from '../firebase';
 
 export interface Review {
@@ -244,6 +244,31 @@ export const reviewService = {
     );
     const querySnapshot = await getDocs(q);
     return querySnapshot.docs.length > 0;
+  },
+
+  subscribeToReviewsByServiceProvider(
+    serviceProviderId: string,
+    callback: (reviews: Review[]) => void
+  ): Unsubscribe {
+    const q = query(
+      reviewsCollection,
+      where('serviceProviderId', '==', serviceProviderId)
+    );
+    return onSnapshot(q, (querySnapshot) => {
+      const reviews = querySnapshot.docs
+        .map((docSnap) => {
+          const data = docSnap.data();
+          return {
+            ...data,
+            createdAt: data.createdAt instanceof Timestamp ? data.createdAt.toDate() : data.createdAt,
+            updatedAt: data.updatedAt instanceof Timestamp ? data.updatedAt.toDate() : data.updatedAt,
+            id: docSnap.id,
+          } as Review;
+        })
+        .filter((review) => review.status === 'active')
+        .sort((a, b) => toMs(b.createdAt as any) - toMs(a.createdAt as any));
+      callback(reviews);
+    });
   },
 
   /**

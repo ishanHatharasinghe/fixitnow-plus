@@ -1,6 +1,62 @@
 import { collection, doc, getDoc, setDoc, updateDoc, onSnapshot, deleteDoc, query, where, getDocs, type Unsubscribe } from 'firebase/firestore';
 import { db } from '../firebase';
 
+export interface EducationEntry {
+  id?: string;
+  degree: string;
+  institution: string;
+  fieldOfStudy: string;
+  startYear: string;
+  endYear: string;
+  description?: string;
+  attachmentUrl?: string;
+  attachmentName?: string;
+}
+
+export interface CertificationEntry {
+  id?: string;
+  title: string;
+  issuedBy: string;
+  issueDate: string;
+  expiryDate?: string;
+  description?: string;
+  attachmentUrl?: string;
+  attachmentName?: string;
+}
+
+export interface ExperienceEntry {
+  id?: string;
+  company: string;
+  role: string;
+  duration: string;
+  description?: string;
+  currentRole?: boolean;
+}
+
+export interface ProjectEntry {
+  id?: string;
+  title: string;
+  description: string;
+  client: string;
+  projectDate: string;
+  technologies: string;
+  coverImage?: string;
+  projectUrl?: string;
+  status: 'completed' | 'in_progress' | 'showcase';
+}
+
+export interface SocialLinks {
+  linkedIn?: string;
+  facebook?: string;
+  instagram?: string;
+  whatsapp?: string;
+  website?: string;
+  portfolio?: string;
+  behance?: string;
+  dribbble?: string;
+  youtube?: string;
+}
+
 export interface UserProfile {
   uid: string;
   email: string;
@@ -11,7 +67,9 @@ export interface UserProfile {
   firstName?: string;
   lastName?: string;
   phoneNumber?: string;
-  address?: string;
+  address?: string | Record<string, string>;
+  street?: string;
+  state?: string;
   country?: string;
   city?: string;
   division?: string;
@@ -27,12 +85,20 @@ export interface UserProfile {
   availableServices?: string[];
   services?: string[];
   profilePicture?: string;
+  photoURL?: string;
+  coverImage?: string;
   idFrontImage?: string;
   idBackImage?: string;
+  education?: EducationEntry[];
+  certifications?: CertificationEntry[];
+  experience?: ExperienceEntry[];
+  projects?: ProjectEntry[];
+  socialLinks?: SocialLinks;
   // Extra fields written by Account Setup
   userType?: string;
-  isActive?: boolean;
+  verification_status?: 'pending' | 'approved' | 'rejected';
   isVerified?: boolean;
+  isActive?: boolean;
   availability?: Record<string, boolean>;
   workingHours?: { start: string; end: string };
   businessName?: string | null;
@@ -46,7 +112,9 @@ export interface PersonalInfo {
   firstName?: string;   // kept in sync with displayName on save
   lastName?: string;
   phoneNumber?: string;
-  address?: string;
+  address?: string | Record<string, string>;
+  street?: string;
+  state?: string;
   country?: string;
   city?: string;
   division?: string;
@@ -63,7 +131,38 @@ export interface ServiceInfo {
   availableServices?: string[];
 }
 
+const normalizeArray = <T,>(value: unknown): T[] => {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item) => item && typeof item === 'object') as T[];
+};
+
+const normalizeSocialLinks = (value: unknown): SocialLinks => {
+  if (!value || typeof value !== 'object') return {};
+  return value as SocialLinks;
+};
+
 const usersCollection = collection(db, 'users');
+
+const getStringAddress = (data: any): string => {
+  if (typeof data?.address === 'string' && data.address.trim()) return data.address.trim();
+
+  const addressObj = data?.address && typeof data.address === 'object' ? data.address : {};
+  const parts = [
+    data?.postalCode || addressObj.postalCode,
+    data?.street || addressObj.street,
+    data?.city || addressObj.city,
+    data?.state || addressObj.state || data?.division || addressObj.division,
+    data?.country || addressObj.country,
+  ].filter(Boolean);
+
+  return parts.join(', ');
+};
+
+const getServiceList = (data: any): string[] => {
+  const list = data?.availableServices ?? data?.services ?? [];
+  if (Array.isArray(list)) return list;
+  return [];
+};
 
 export const userService = {
   // Create a new user
@@ -92,8 +191,21 @@ export const userService = {
         createdAt: data.createdAt?.toDate?.() ?? new Date(),
         updatedAt: data.updatedAt?.toDate?.() ?? new Date(),
         nic: data.nic || data.idNumber || '',
-        availableServices: data.availableServices ?? data.services ?? [],
-        displayName: data.displayName || data.firstName || '',
+        availableServices: getServiceList(data),
+        services: getServiceList(data),
+        education: normalizeArray<EducationEntry>(data.education),
+        certifications: normalizeArray<CertificationEntry>(data.certifications),
+        experience: normalizeArray<ExperienceEntry>(data.experience),
+        projects: normalizeArray<ProjectEntry>(data.projects),
+        socialLinks: normalizeSocialLinks(data.socialLinks),
+        displayName: data.displayName || [data.firstName, data.lastName].filter(Boolean).join(' ') || '',
+        address: getStringAddress(data),
+        country: data.country || (data.address && typeof data.address === 'object' ? data.address.country : '') || '',
+        city: data.city || (data.address && typeof data.address === 'object' ? data.address.city : '') || '',
+        division: data.division || data.state || (data.address && typeof data.address === 'object' ? data.address.state : '') || '',
+        postalCode: data.postalCode || (data.address && typeof data.address === 'object' ? data.address.postalCode : '') || '',
+        street: data.street || (data.address && typeof data.address === 'object' ? data.address.street : '') || '',
+        state: data.state || data.division || (data.address && typeof data.address === 'object' ? data.address.state : '') || '',
       } as UserProfile;
     }
     return null;
@@ -125,20 +237,27 @@ export const userService = {
           uid: snap.id,
           createdAt:         data.createdAt?.toDate?.()  ?? new Date(),
           updatedAt:         data.updatedAt?.toDate?.()  ?? new Date(),
-          displayName:       data.displayName  || data.firstName || '',
-          firstName:         data.firstName    || data.displayName || '',
-          lastName:          data.lastName     || '',
+          displayName:       data.displayName || [data.firstName, data.lastName].filter(Boolean).join(' ') || '',
+          firstName:         data.firstName || data.displayName?.split(' ')[0] || '',
+          lastName:          data.lastName || data.displayName?.split(' ').slice(1).join(' ') || '',
           nic:               data.nic          || data.idNumber   || '',
           idNumber:          data.idNumber     || data.nic        || '',
-          availableServices: data.availableServices ?? data.services ?? [],
-          services:          data.services     ?? data.availableServices ?? [],
-          country:           data.country      || '',
-          city:              data.city         || '',
-          division:          data.division     || '',
-          postalCode:        data.postalCode   || '',
+          availableServices: getServiceList(data),
+          services:          getServiceList(data),
+          education:         normalizeArray<EducationEntry>(data.education),
+          certifications:    normalizeArray<CertificationEntry>(data.certifications),
+          experience:        normalizeArray<ExperienceEntry>(data.experience),
+          projects:          normalizeArray<ProjectEntry>(data.projects),
+          socialLinks:       normalizeSocialLinks(data.socialLinks),
+          country:           data.country || (data.address && typeof data.address === 'object' ? data.address.country : '') || '',
+          city:              data.city || (data.address && typeof data.address === 'object' ? data.address.city : '') || '',
+          division:          data.division || data.state || (data.address && typeof data.address === 'object' ? data.address.state : '') || '',
+          postalCode:        data.postalCode || (data.address && typeof data.address === 'object' ? data.address.postalCode : '') || '',
+          street:            data.street || (data.address && typeof data.address === 'object' ? data.address.street : '') || '',
+          state:            data.state || data.division || (data.address && typeof data.address === 'object' ? data.address.state : '') || '',
           bio:               data.bio          || '',
           phoneNumber:       data.phoneNumber  || '',
-          address:           typeof data.address === 'string' ? data.address : '',
+          address:           getStringAddress(data),
         } as UserProfile);
       },
       (err) => {
@@ -182,9 +301,32 @@ export const userService = {
 
     // Build the payload, writing BOTH schema variants so Account Setup fields
     // (firstName, idNumber) and Edit Profile fields (displayName, nic) stay in sync.
-    const payload: Record<string, unknown> = { ...personalInfo };
-    if (personalInfo.displayName !== undefined) {
-      payload.firstName = personalInfo.displayName;   // keep Account Setup field current
+    const addressPayload = {
+      street: personalInfo.street || "",
+      city: personalInfo.city || "",
+      state: personalInfo.state || personalInfo.division || "",
+      postalCode: personalInfo.postalCode || "",
+      country: personalInfo.country || "Sri Lanka"
+    };
+
+    const payload: Record<string, unknown> = {
+      ...personalInfo,
+      street: personalInfo.street || "",
+      state: personalInfo.state || personalInfo.division || "",
+      address: {
+        ...addressPayload,
+        ...(typeof personalInfo.address === 'object' && personalInfo.address !== null ? personalInfo.address as Record<string, string> : {})
+      },
+      country: personalInfo.country || "Sri Lanka",
+      city: personalInfo.city || "",
+      division: personalInfo.division || personalInfo.state || "",
+      postalCode: personalInfo.postalCode || "",
+    };
+
+    if (personalInfo.firstName !== undefined) {
+      payload.firstName = personalInfo.firstName;      // keep Account Setup field current
+    } else if (personalInfo.displayName !== undefined) {
+      payload.firstName = personalInfo.displayName;    // fallback if only displayName is available
     }
     if (personalInfo.nic !== undefined) {
       payload.idNumber = personalInfo.nic;             // keep Account Setup field current
@@ -214,6 +356,17 @@ export const userService = {
       ...serviceInfo,
       services: serviceInfo.availableServices ?? [],   // keep Account Setup field current
       updatedAt: new Date()
+    }, { merge: true });
+  },
+
+  async updateProfileSections(
+    uid: string,
+    sections: Partial<Pick<UserProfile, 'education' | 'certifications' | 'experience' | 'projects' | 'socialLinks'>>
+  ): Promise<void> {
+    const userRef = doc(usersCollection, uid);
+    await setDoc(userRef, {
+      ...sections,
+      updatedAt: new Date(),
     }, { merge: true });
   },
 

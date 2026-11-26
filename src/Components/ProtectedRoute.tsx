@@ -11,7 +11,7 @@ interface ProtectedRouteProps {
 const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ 
   children, 
   requireAuth = true, 
-  redirectTo = '/select-role' 
+  redirectTo = '/selectrole' 
 }) => {
   const { currentUser, loading } = useAuth();
   const location = useLocation();

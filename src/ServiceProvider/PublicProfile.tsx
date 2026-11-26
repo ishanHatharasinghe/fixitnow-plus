@@ -13,6 +13,8 @@ import {
 } from "firebase/firestore";
 import { db } from "../firebase";
 import { reviewService } from "../services/reviewService";
+import { postService } from "../services/postService";
+import { userService } from "../services/userService";
 import MessageButton from "../Components/MessageButton";
 import ReviewsList from "../Components/ReviewsList";
 import { bookingService } from "../services/bookingService";
@@ -32,6 +34,13 @@ import {
   MoreVertical,
   Edit,
   Trash2,
+  GraduationCap,
+  Award,
+  Briefcase,
+  FolderOpen,
+  Link2,
+  ExternalLink,
+  FileText,
 } from "lucide-react";
 import DeleteConfirmationModal from "../Components/DeleteConfirmationModal";
 
@@ -965,7 +974,7 @@ const BookingModal = ({
 
         <div className="text-center mb-6">
           <h2 className="text-lg font-bold text-gray-900 mb-1">Book {customerName ? customerName : "Provider"}</h2>
-          <p className="text-sm text-gray-500">Please fill booking details</p>
+          <p className="text-sm text-gray-500">Please fill appointment details</p>
         </div>
 
         <div className="space-y-4">
@@ -1072,6 +1081,22 @@ const Pagination = ({
 
 // ─── About Panel ──────────────────────────────────────────────────────────────
 
+const formatAddressValue = (providerData: any) => {
+  if (!providerData) return 'N/A';
+  if (typeof providerData.address === 'string' && providerData.address.trim()) return providerData.address.trim();
+
+  const addressObj = providerData.address && typeof providerData.address === 'object' ? providerData.address : {};
+  const parts = [
+    addressObj.postalCode || providerData.postalCode,
+    addressObj.street || providerData.street,
+    addressObj.city || providerData.city,
+    addressObj.state || providerData.state || providerData.division,
+    addressObj.country || providerData.country,
+  ].filter(Boolean);
+
+  return parts.length > 0 ? parts.join(', ') : 'N/A';
+};
+
 const AboutPanel = ({ providerData }: { providerData: any }) => (
   <div className="space-y-4">
     {providerData?.bio && (
@@ -1110,15 +1135,7 @@ const AboutPanel = ({ providerData }: { providerData: any }) => (
           <MapPin className="w-5 h-5 text-gray-400" />
         </div>
         <p className="text-xs text-gray-600 leading-relaxed">
-          {typeof providerData.address === "string"
-            ? providerData.address
-            : [
-                providerData.address.street,
-                providerData.address.city,
-                providerData.address.country,
-              ]
-                .filter(Boolean)
-                .join(", ")}
+          {formatAddressValue(providerData)}
         </p>
       </div>
     )}
@@ -1154,6 +1171,100 @@ const AboutPanel = ({ providerData }: { providerData: any }) => (
     </p>
   </div>
 );
+
+const ProviderTrustPanel = ({ providerData }: { providerData: any }) => {
+  const education = Array.isArray(providerData?.education) ? providerData.education : [];
+  const certifications = Array.isArray(providerData?.certifications) ? providerData.certifications : [];
+  const experience = Array.isArray(providerData?.experience) ? providerData.experience : [];
+  const projects = Array.isArray(providerData?.projects) ? providerData.projects : [];
+  const links = providerData?.socialLinks || {};
+
+  const socialEntries = Object.entries(links).filter(([, value]) => typeof value === 'string' && value.trim());
+
+  return (
+    <div className="space-y-4 mt-5">
+      {education.length > 0 && (
+        <div className="bg-white rounded-2xl border border-gray-100 p-4 shadow-sm">
+          <div className="flex items-center gap-2 mb-3"><GraduationCap className="w-4 h-4 text-[#0072D1]" /><h3 className="font-bold text-gray-900 text-sm">Education</h3></div>
+          <div className="space-y-3">
+            {education.map((item: any, index: number) => (
+              <div key={item.id || index} className="rounded-xl border border-gray-100 bg-slate-50 p-3">
+                <p className="font-bold text-gray-900 text-xs">{item.degree || 'Qualification'}</p>
+                <p className="text-[11px] text-gray-600">{item.institution || 'Institution'}{item.fieldOfStudy ? ` • ${item.fieldOfStudy}` : ''}</p>
+                {(item.startYear || item.endYear) && <p className="text-[11px] text-gray-500 mt-1">{item.startYear || '—'} - {item.endYear || '—'}</p>}
+                {item.description && <p className="text-[11px] text-gray-600 mt-2">{item.description}</p>}
+                {item.attachmentUrl && <a href={item.attachmentUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 mt-2 text-[11px] text-[#0072D1] font-semibold"><FileText className="w-3 h-3" /> View certificate</a>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {certifications.length > 0 && (
+        <div className="bg-white rounded-2xl border border-gray-100 p-4 shadow-sm">
+          <div className="flex items-center gap-2 mb-3"><Award className="w-4 h-4 text-[#0072D1]" /><h3 className="font-bold text-gray-900 text-sm">Certifications</h3></div>
+          <div className="space-y-3">
+            {certifications.map((item: any, index: number) => (
+              <div key={item.id || index} className="rounded-xl border border-gray-100 bg-slate-50 p-3">
+                <p className="font-bold text-gray-900 text-xs">{item.title || 'Certification'}</p>
+                <p className="text-[11px] text-gray-600">Issued by {item.issuedBy || 'Unknown'}{item.issueDate ? ` • ${item.issueDate}` : ''}</p>
+                {item.description && <p className="text-[11px] text-gray-600 mt-2">{item.description}</p>}
+                {item.attachmentUrl && <a href={item.attachmentUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 mt-2 text-[11px] text-[#0072D1] font-semibold"><FileText className="w-3 h-3" /> View proof</a>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {experience.length > 0 && (
+        <div className="bg-white rounded-2xl border border-gray-100 p-4 shadow-sm">
+          <div className="flex items-center gap-2 mb-3"><Briefcase className="w-4 h-4 text-[#0072D1]" /><h3 className="font-bold text-gray-900 text-sm">Work Experience</h3></div>
+          <div className="space-y-3">
+            {experience.map((item: any, index: number) => (
+              <div key={item.id || index} className="rounded-xl border border-gray-100 bg-slate-50 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-bold text-gray-900 text-xs">{item.role || 'Role'}</p>
+                  {item.currentRole && <span className="text-[10px] font-bold bg-green-100 text-green-700 px-2 py-0.5 rounded-full">Current</span>}
+                </div>
+                <p className="text-[11px] text-gray-600">{item.company || 'Company'}</p>
+                {item.duration && <p className="text-[11px] text-gray-500 mt-1">{item.duration}</p>}
+                {item.description && <p className="text-[11px] text-gray-600 mt-2">{item.description}</p>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {projects.length > 0 && (
+        <div className="bg-white rounded-2xl border border-gray-100 p-4 shadow-sm">
+          <div className="flex items-center gap-2 mb-3"><FolderOpen className="w-4 h-4 text-[#0072D1]" /><h3 className="font-bold text-gray-900 text-sm">Projects</h3></div>
+          <div className="space-y-3">
+            {projects.map((item: any, index: number) => (
+              <div key={item.id || index} className="rounded-xl border border-gray-100 bg-slate-50 p-3">
+                <p className="font-bold text-gray-900 text-xs">{item.title || 'Project'}</p>
+                <p className="text-[11px] text-gray-600">{item.client || 'Client'} • {item.projectDate || 'Date'} • {item.status || 'completed'}</p>
+                {item.description && <p className="text-[11px] text-gray-600 mt-2">{item.description}</p>}
+                {item.technologies && <p className="text-[11px] text-gray-600 mt-2">Technologies: {item.technologies}</p>}
+                {item.projectUrl && <a href={item.projectUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 mt-2 text-[11px] text-[#0072D1] font-semibold"><ExternalLink className="w-3 h-3" /> View project</a>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {socialEntries.length > 0 && (
+        <div className="bg-white rounded-2xl border border-gray-100 p-4 shadow-sm">
+          <div className="flex items-center gap-2 mb-3"><Link2 className="w-4 h-4 text-[#0072D1]" /><h3 className="font-bold text-gray-900 text-sm">Social Links</h3></div>
+          <div className="flex flex-wrap gap-2">
+            {socialEntries.map(([key, value]) => (
+              <a key={key} href={String(value)} target="_blank" rel="noreferrer" className="px-2 py-1 bg-[#0072D1]/10 text-[#0072D1] text-[11px] rounded-full font-semibold">{key}</a>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
 
 // ─── Rating Summary ───────────────────────────────────────────────────────────
 
@@ -1264,90 +1375,74 @@ const PublicProfile: React.FC = () => {
     setLoadingProvider(true);
     setProviderError(null);
     setProviderData(null);
-    // Use retry mechanism for robust fetching. First try by doc id (uid).
-    withRetry(() => fetchUserDoc(serviceProviderId))
-      .then(async (data) => {
+
+    const unsubscribe = userService.getUserStream(
+      serviceProviderId,
+      (data) => {
         if (data) {
           setProviderData(data);
           if (data.profilePicture) setProfileImageSrc(data.profilePicture);
           else if (data.photoURL) setProfileImageSrc(data.photoURL);
           if (data.coverImage) setCoverSrc(data.coverImage);
-          return;
+        } else {
+          setProviderError("Service provider not found.");
         }
-
-        // If not found by uid, try common human-friendly fields (displayName, username, firstName, lastName)
-        const tryFindByField = async (field: string, value: string) => {
-          try {
-            const q = query(collection(db, "users"), where(field, "==", value));
-            const snap = await getDocs(q);
-            if (!snap.empty) return snap.docs[0].data();
-          } catch (err) {
-            console.warn(`[PublicProfile] query by ${field} failed:`, err);
-          }
-          return null;
-        };
-
-        const decoded = decodeURIComponent(serviceProviderId).replace(/-/g, " ").trim();
-
-        // Try exact matches on a set of likely fields
-        const fieldsToTry = ["displayName", "username", "firstName", "lastName", "businessName", "email"];
-        for (const f of fieldsToTry) {
-          const found = await tryFindByField(f, decoded);
-          if (found) {
-            setProviderData({ ...found, uid: (found.uid || found.id) });
-            if (found.profilePicture) setProfileImageSrc(found.profilePicture);
-            else if (found.photoURL) setProfileImageSrc(found.photoURL);
-            if (found.coverImage) setCoverSrc(found.coverImage);
-            return;
-          }
-        }
-
-        setProviderError("Service provider not found.");
-      })
-      .catch((err) => {
-        console.error("[PublicProfile] Provider fetch error after retries:", err);
+        setLoadingProvider(false);
+      },
+      (err) => {
+        console.error("[PublicProfile] Provider listener error:", err);
         setProviderError("Failed to load provider profile. Please try again.");
-      })
-      .finally(() => setLoadingProvider(false));
+        setLoadingProvider(false);
+      }
+    );
+
+    return () => unsubscribe();
   }, [serviceProviderId]);
 
-  // ── Fetch posts ────────────────────────────────────────────────────────────
+  // ── Listen for posts in real time ─────────────────────────────────────────
 
   useEffect(() => {
-    if (!serviceProviderId) return;
+    if (!serviceProviderId) {
+      setProviderPosts([]);
+      setLoadingPosts(false);
+      return;
+    }
 
     setLoadingPosts(true);
     setPostsError(null);
 
-    // FIX: use renamed function that filters approved client-side (no composite index needed)
-    fetchProviderPosts(serviceProviderId)
-      .then(setProviderPosts)
-      .catch((err) => {
-        console.error("[PublicProfile] Posts fetch error:", err);
-        setPostsError("Failed to load posts. Please try again.");
-      })
-      .finally(() => setLoadingPosts(false));
+    const unsubscribe = postService.subscribeToPostsByServiceProvider(serviceProviderId, (posts) => {
+      setProviderPosts(posts.filter((post) => post.status === "approved"));
+      setLoadingPosts(false);
+    });
+
+    return () => unsubscribe();
   }, [serviceProviderId]);
 
-  // ── Fetch reviews ──────────────────────────────────────────────────────────
+  // ── Listen for reviews in real time ───────────────────────────────────────
 
-  const loadReviews = () => {
-    if (!serviceProviderId) return;
+  useEffect(() => {
+    if (!serviceProviderId) {
+      setReviews([]);
+      setAverageRating(0);
+      setLoadingReviews(false);
+      return;
+    }
+
     setLoadingReviews(true);
+    const unsubscribe = reviewService.subscribeToReviewsByServiceProvider(serviceProviderId, (data) => {
+      setReviews(data);
+      const avg =
+        data.length
+          ? data.reduce((sum: number, r: any) => sum + (r.rating || 0), 0) /
+            data.length
+          : 0;
+      setAverageRating(avg);
+      setLoadingReviews(false);
+    });
 
-    fetchReviews(serviceProviderId)
-      .then((data) => {
-        setReviews(data);
-        const avg =
-          data.length
-            ? data.reduce((sum: number, r: any) => sum + (r.rating || 0), 0) /
-              data.length
-            : 0;
-        setAverageRating(avg);
-      })
-      .catch((err) => console.error("[PublicProfile] Reviews fetch error:", err))
-      .finally(() => setLoadingReviews(false));
-  };
+    return () => unsubscribe();
+  }, [serviceProviderId]);
 
   const resetBookingForm = () => {
     setBookingCustomerName("");
@@ -1360,13 +1455,13 @@ const PublicProfile: React.FC = () => {
   const handleSubmitBooking = async () => {
     if (!serviceProviderId || !currentUser) return;
     if (!bookingCustomerName.trim() || !bookingAddress.trim() || !bookingHomeLocation.trim() || !bookingContact.trim() || !bookingDateTime.trim()) {
-      alert("Please fill all booking fields.");
+      alert("Please fill all appointment fields.");
       return;
     }
 
     const bookingTime = new Date(bookingDateTime);
     if (isNaN(bookingTime.getTime())) {
-      alert("Please select a valid booking date and time.");
+      alert("Please select a valid appointment date and time.");
       return;
     }
 
@@ -1391,21 +1486,17 @@ const PublicProfile: React.FC = () => {
         bookingCustomerName,
         bookingTime
       );
-      alert("Booking request sent successfully.");
+      alert("Appointment request sent successfully.");
       setShowBookingModal(false);
       resetBookingForm();
     } catch (err: any) {
       console.error("Error creating booking", err);
       const errorMsg = err?.message || "Unknown error";
-      alert(`Failed to create booking: ${errorMsg}`);
+      alert(`Failed to create appointment: ${errorMsg}`);
     } finally {
       setBookingSubmitting(false);
     }
   };
-
-  useEffect(() => {
-    loadReviews();
-  }, [serviceProviderId]);
 
   // ── Derived values ─────────────────────────────────────────────────────────
 
@@ -1575,7 +1666,7 @@ const PublicProfile: React.FC = () => {
     <ReviewsList
       serviceProviderId={serviceProviderId || ""}
       serviceProviderName={providerName}
-      onReviewAdded={loadReviews}
+      onReviewAdded={() => undefined}
     />
   );
 
@@ -1622,16 +1713,27 @@ const PublicProfile: React.FC = () => {
               <p className="text-red-500 text-sm font-semibold">{providerError}</p>
             ) : (
               <>
-                <h2 className="text-xl font-black text-gray-900">
-                  {providerName}
-                </h2>
-                <p className="text-base font-bold text-gray-600 mt-1">
-                  {servicesDisplay}
-                </p>
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-xl font-black text-gray-900">
+                      {providerName}
+                    </h2>
+                    {providerData?.verification_status === 'approved' && providerData?.isVerified && (
+                      <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-green-100 text-green-700 text-[11px] font-bold">
+                        <span className="w-2 h-2 rounded-full bg-green-600" />
+                        Verified
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-base font-bold text-gray-600 mt-1">
+                    {servicesDisplay}
+                  </p>
+                </div>
               </>
             )}
           </div>
           <AboutPanel providerData={providerData} />
+          <ProviderTrustPanel providerData={providerData} />
         </aside>
 
         {/* RIGHT content */}
@@ -1665,7 +1767,7 @@ const PublicProfile: React.FC = () => {
                   onClick={() => setShowBookingModal(true)}
                   className="relative overflow-hidden flex items-center gap-1.5 bg-green-600 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-all duration-300 hover:bg-green-700 hover:scale-105 group"
                 >
-                  <span className="relative z-10">Book Now</span>
+                  <span className="relative z-10">Add Appointment</span>
                   <div className="absolute inset-0 bg-white/20 transform -skew-x-12 -translate-x-full group-hover:translate-x-full transition-transform duration-700" />
                 </button>
               <AddReviewBtn />
@@ -1705,7 +1807,7 @@ const PublicProfile: React.FC = () => {
                     onClick={() => setShowBookingModal(true)}
                     className="text-xs px-3 py-2 rounded-lg bg-green-600 text-white font-bold hover:bg-green-700 transition-colors"
                   >
-                    Book Now
+                    Add Appointment
                   </button>
                 <AddReviewBtn small />
               </div>
@@ -1753,7 +1855,7 @@ const PublicProfile: React.FC = () => {
           onClose={() => setShowReviewModal(false)}
           serviceProviderId={serviceProviderId}
           serviceProviderName={providerName}
-          onReviewAdded={loadReviews}
+          onReviewAdded={() => undefined}
         />
       )}
 

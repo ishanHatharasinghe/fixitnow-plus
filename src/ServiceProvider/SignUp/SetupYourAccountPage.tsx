@@ -83,7 +83,7 @@ const SetupYourAccountPage = () => {
   };
 
   const validate = (): Partial<Record<keyof AccountFormData | 'serviceType', string>> => {
-    let newErrors: Partial<Record<keyof AccountFormData | 'serviceType', string>> = {};
+    const newErrors: Partial<Record<keyof AccountFormData | 'serviceType', string>> = {};
 
     if (!localData.username.trim()) {
       newErrors.username = "Username is required";

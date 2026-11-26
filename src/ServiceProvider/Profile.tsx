@@ -32,7 +32,11 @@ import {
   Clock,
   AlertCircle,
   XCircle,
+  CheckCircle,
 } from "lucide-react";
+import ConfirmDeletePostModal from "../Components/ConfirmDeletePostModal";
+import { useToast } from "../contexts/ToastContext";
+import { RiVerifiedBadgeFill } from "react-icons/ri";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -443,6 +447,22 @@ const Pagination = ({
 
 // ─── About Panel ──────────────────────────────────────────────────────────────
 
+const formatAddress = (providerData: any) => {
+  if (!providerData) return 'N/A';
+  if (typeof providerData.address === 'string' && providerData.address.trim()) return providerData.address.trim();
+
+  const addressObj = providerData.address && typeof providerData.address === 'object' ? providerData.address : {};
+  const parts = [
+    addressObj.postalCode || providerData.postalCode,
+    addressObj.street || providerData.street,
+    addressObj.city || providerData.city,
+    addressObj.state || providerData.state || providerData.division,
+    addressObj.country || providerData.country,
+  ].filter(Boolean);
+
+  return parts.length > 0 ? parts.join(', ') : 'N/A';
+};
+
 const AboutPanel = ({ providerData, loading, error }: { providerData: any; loading: boolean; error: string | null }) => (
   <div className="space-y-4">
     <div className="bg-white rounded-2xl border border-gray-100 p-4 shadow-sm">
@@ -460,12 +480,7 @@ const AboutPanel = ({ providerData, loading, error }: { providerData: any; loadi
         <MapPin className="w-5 h-5 text-gray-400" />
       </div>
       <p className="text-xs text-gray-600 leading-relaxed">
-        {providerData?.address
-          ? typeof providerData.address === 'string'
-            ? providerData.address
-            : `${providerData.address.street || ''}, ${providerData.address.city || ''}, ${providerData.address.country || ''}`
-          : 'Level 5, Hemas House No 75 Bray-brooke place, Colombo 02'
-        }
+        {formatAddress(providerData)}
       </p>
     </div>
     <div className="bg-white rounded-2xl border border-gray-100 p-4 shadow-sm">
@@ -584,8 +599,14 @@ const NotificationsPanel = ({
                 }`}
             >
               <div className={`flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center
-                ${(notif.type === "post_approved" || notif.type === "booking_approved") ? "bg-green-100" : notif.type === "booking_request" ? "bg-purple-100" : notif.type === "new_message" ? "bg-blue-100" : "bg-red-100"}`}>
-                {notif.type === "post_approved"
+                ${(notif.type === "post_approved" || notif.type === "booking_approved" || notif.type === "provider_verified") ? "bg-green-100" : notif.type === "booking_reminder" ? "bg-amber-100" : notif.type === "booking_overdue" ? "bg-red-100" : notif.type === "booking_request" ? "bg-purple-100" : notif.type === "new_message" ? "bg-blue-100" : "bg-red-100"}`}>
+                {notif.type === "provider_verified"
+                  ? <RiVerifiedBadgeFill className="w-5 h-5 text-green-600" />
+                  : notif.type === "booking_reminder"
+                  ? <Clock className="w-5 h-5 text-amber-600" />
+                  : notif.type === "booking_overdue"
+                  ? <AlertCircle className="w-5 h-5 text-red-600" />
+                  : notif.type === "post_approved"
                   ? <CircleCheck className="w-5 h-5 text-green-600" />
                   : notif.type === "booking_approved"
                   ? <CalendarCheck className="w-5 h-5 text-green-600" />
@@ -599,7 +620,7 @@ const NotificationsPanel = ({
               <div className="flex-1 min-w-0">
                 <div className="flex items-start justify-between gap-2">
                   <p className={`text-sm font-bold leading-snug
-                    ${(notif.type === "post_approved" || notif.type === "booking_approved") ? "text-green-700" : notif.type === "booking_request" ? "text-purple-700" : notif.type === "new_message" ? "text-blue-700" : "text-red-600"}`}>
+                    ${(notif.type === "post_approved" || notif.type === "booking_approved" || notif.type === "provider_verified") ? "text-green-700" : notif.type === "booking_reminder" ? "text-amber-700" : notif.type === "booking_overdue" ? "text-red-700" : notif.type === "booking_request" ? "text-purple-700" : notif.type === "new_message" ? "text-blue-700" : "text-red-600"}`}>
                     {notif.title}
                   </p>
                   {!notif.read && (
@@ -633,6 +654,9 @@ const UserProfile: React.FC = () => {
   const [coverSrc, setCoverSrc] = useState<string>(COVER_IMG);
   const [profileImageSrc, setProfileImageSrc] = useState<string>("");
   const [selectedPost, setSelectedPost] = useState<any>(null);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleteLoading, setDeleteLoading] = useState(false);
 
   const [reviews, setReviews] = useState<any[]>([]);
   const [loadingReviews, setLoadingReviews] = useState(true);
@@ -703,7 +727,7 @@ const UserProfile: React.FC = () => {
       return;
     }
 
-    if (notif.type === "booking_approved" || notif.type === "booking_declined" || notif.type === "booking_request") {
+    if (notif.type === "booking_approved" || notif.type === "booking_declined" || notif.type === "booking_request" || notif.type === "booking_cancelled" || notif.type === "booking_reminder" || notif.type === "booking_overdue") {
       // Navigate to bookings page
       navigate("/bookings");
       return;
@@ -713,21 +737,20 @@ const UserProfile: React.FC = () => {
     setTab("notifications");
   };
 
-  // ── Fetch posts ───────────────────────────────────────────────────────────
+  // ── Listen for provider posts in real time ───────────────────────────────
   useEffect(() => {
-    const fetchProviderPosts = async () => {
-      if (!currentUser?.uid) return;
-      try {
-        setLoadingPosts(true);
-        const allPosts = await postService.getPostsByServiceProvider(currentUser.uid);
-        setProviderPosts(allPosts);
-      } catch (err) {
-        console.error('Error fetching provider posts:', err);
-      } finally {
-        setLoadingPosts(false);
-      }
-    };
-    fetchProviderPosts();
+    if (!currentUser?.uid) {
+      setProviderPosts([]);
+      setLoadingPosts(false);
+      return;
+    }
+
+    setLoadingPosts(true);
+    const unsubscribe = postService.subscribeToPostsByServiceProvider(currentUser.uid, (posts) => {
+      setProviderPosts(posts);
+      setLoadingPosts(false);
+    });
+    return () => unsubscribe();
   }, [currentUser?.uid]);
 
   // ── Derived post lists ────────────────────────────────────────────────────
@@ -735,46 +758,54 @@ const UserProfile: React.FC = () => {
   const pendingPosts  = providerPosts.filter(p => !p.status || p.status === 'pending');
   const declinedPosts = providerPosts.filter(p => p.status === 'rejected');
 
-  // ── Fetch provider profile ────────────────────────────────────────────────
+  // ── Listen for provider profile changes ──────────────────────────────────
   useEffect(() => {
-    const fetchProviderData = async () => {
-      if (!currentUser?.uid) return;
-      try {
-        setLoading(true);
-        const userDoc = await getDoc(doc(db, 'users', currentUser.uid));
-        if (userDoc.exists()) {
-          setProviderData(userDoc.data());
-        } else {
-          setError('Provider data not found');
-        }
-      } catch (err) {
-        console.error('Error fetching provider data:', err);
+    if (!currentUser?.uid) {
+      setProviderData(null);
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    const unsubscribe = userService.getUserStream(
+      currentUser.uid,
+      (profile) => {
+        setProviderData(profile);
+        setLoading(false);
+        setError(null);
+      },
+      (err) => {
+        console.error('Error listening to provider data:', err);
         setError('Failed to load provider data');
-      } finally {
         setLoading(false);
       }
-    };
-    fetchProviderData();
+    );
+
+    return () => unsubscribe();
   }, [currentUser?.uid]);
 
-  // ── Fetch reviews ─────────────────────────────────────────────────────────
+  // ── Listen for reviews in real time ───────────────────────────────────────
   useEffect(() => {
-    const fetchReviews = async () => {
-      if (!currentUser) return;
-      try {
-        setLoadingReviews(true);
-        const serviceProviderReviews = await reviewService.getReviewsByServiceProvider(currentUser.uid);
-        setReviews(serviceProviderReviews);
-        const stats = await reviewService.getReviewStats(currentUser.uid);
-        setAverageRating(stats.averageRating);
-      } catch (error) {
-        console.error('Error fetching reviews:', error);
-      } finally {
-        setLoadingReviews(false);
-      }
-    };
-    fetchReviews();
-  }, [currentUser]);
+    if (!currentUser?.uid) {
+      setReviews([]);
+      setAverageRating(0);
+      setLoadingReviews(false);
+      return;
+    }
+
+    setLoadingReviews(true);
+    const unsubscribe = reviewService.subscribeToReviewsByServiceProvider(currentUser.uid, (serviceProviderReviews) => {
+      setReviews(serviceProviderReviews);
+      const total = serviceProviderReviews.length;
+      const avg = total > 0
+        ? serviceProviderReviews.reduce((sum, review) => sum + (review.rating || 0), 0) / total
+        : 0;
+      setAverageRating(avg);
+      setLoadingReviews(false);
+    });
+
+    return () => unsubscribe();
+  }, [currentUser?.uid]);
 
   useEffect(() => {
     if (userProfile) {
@@ -802,27 +833,31 @@ const UserProfile: React.FC = () => {
   };
 
   const handleDeletePost = async (postId: string) => {
-  const post = providerPosts.find(p => p.id === postId);
-  const statusLabel = post?.status === 'approved'
-    ? 'approved (it will be removed from public listings)'
-    : post?.status ?? 'this';
+    // Open modal flow handled elsewhere via state
+    setPendingDeleteId(postId);
+    setShowDeleteModal(true);
+  };
 
-  if (!window.confirm(
-    `Are you sure you want to delete this ${statusLabel} post? This cannot be undone.`
-  )) return;
-
-  try {
-    await postService.deletePost(postId);
-    setProviderPosts(prev => prev.filter(p => p.id !== postId));
-  } catch (err: any) {
-    console.error("Error deleting post:", err);
-    if (err?.code === 'permission-denied') {
-      alert("Permission denied. You can only delete your own posts.");
-    } else {
-      alert("Failed to delete post. Please try again.");
+  const performDeletePost = async () => {
+    if (!pendingDeleteId) return;
+    setDeleteLoading(true);
+    try {
+      await postService.deletePost(pendingDeleteId);
+      setProviderPosts((prev) => prev.filter((p) => p.id !== pendingDeleteId));
+      setShowDeleteModal(false);
+      setPendingDeleteId(null);
+      useToast().showToast("Post deleted successfully.", "success");
+    } catch (err: any) {
+      console.error("Error deleting post:", err);
+      if (err?.code === "permission-denied") {
+        useToast().showToast("Permission denied. You can only delete your own posts.", "error");
+      } else {
+        useToast().showToast("Failed to delete post. Please try again.", "error");
+      }
+    } finally {
+      setDeleteLoading(false);
     }
-  }
-};
+  };
 
   const handleEditProfileClick = () => {
     navigate('/edit-profile');
@@ -842,10 +877,20 @@ const UserProfile: React.FC = () => {
   const DESKTOP_TABS = TABS.filter(t => t.key !== "about");
 
   const rightBtnLabel = tab === "reviews" ? "Add Review" : "Add New Post";
-  const showAddBtn = tab !== "notifications" && tab !== "pending" && tab !== "declined";
+  // Only show Add Post button if user is verified
+  const isVerified = providerData?.verification_status === 'approved' && providerData?.isVerified === true;
+  const showAddBtn = tab !== "notifications" && tab !== "pending" && tab !== "declined" && isVerified;
 
   return (
     <div className="min-h-screen bg-gray-50 font-sans">
+      <ConfirmDeletePostModal
+        isOpen={showDeleteModal}
+        onClose={() => { if (!deleteLoading) { setShowDeleteModal(false); setPendingDeleteId(null); } }}
+        onConfirm={performDeletePost}
+        loading={deleteLoading}
+        title={providerPosts.find(p => p.id === pendingDeleteId)?.title || 'Delete Post'}
+        message={providerPosts.find(p => p.id === pendingDeleteId)?.status === 'approved' ? 'Are you sure you want to delete this approved (it will be removed from public listings) post? This cannot be undone.' : 'Are you sure you want to delete this post? This cannot be undone.'}
+      />
       {/* ── Cover + Avatar ── */}
       <div className="relative w-full">
         <div className="w-full h-36 md:h-52 overflow-hidden">
@@ -894,9 +939,17 @@ const UserProfile: React.FC = () => {
               <p className="text-red-500 text-sm">{error}</p>
             ) : (
               <>
-                <h2 className="text-xl font-black text-gray-900">
-                  {providerData?.firstName || 'Full Name'} {providerData?.lastName || ''}
-                </h2>
+                <div className="flex items-center gap-2 justify-center">
+                  <h2 className="text-xl font-black text-gray-900">
+                    {providerData?.displayName || [providerData?.firstName, providerData?.lastName].filter(Boolean).join(' ') || 'Full Name'}
+                  </h2>
+                  {providerData?.verification_status === 'approved' && providerData?.isVerified && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-green-100 text-green-700 text-[10px] font-bold">
+                      <CheckCircle className="w-3 h-3" />
+                      Verified
+                    </span>
+                  )}
+                </div>
                 <div className="flex flex-wrap gap-1 justify-center">
                   {(providerData?.availableServices || providerData?.services || []).length > 0 ? (
                     <>
@@ -986,7 +1039,22 @@ const UserProfile: React.FC = () => {
                 <div className="flex justify-center py-12">
                   <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-[#0072D1]"></div>
                 </div>
+              ) : !isVerified ? (
+                /* State A: Unverified provider - show verification notice */
+                <div className="text-center py-12">
+                  <div className="max-w-md mx-auto bg-yellow-50 border border-yellow-200 rounded-2xl p-6">
+                    <div className="flex justify-center mb-4">
+                      <div className="w-12 h-12 rounded-full bg-yellow-100 flex items-center justify-center">
+                        <Clock className="w-6 h-6 text-yellow-600" />
+                      </div>
+                    </div>
+                    <p className="text-sm text-yellow-800 font-medium">
+                      To start adding posts, please wait until your account is verified by the admin.
+                    </p>
+                  </div>
+                </div>
               ) : approvedPosts.length === 0 ? (
+                /* State B: Verified provider with no posts */
                 <div className="text-center py-12 text-gray-400">
                   <p className="font-bold text-gray-600 mb-1">No approved posts yet</p>
                   <p className="text-sm">Create your first service listing to get started.</p>
@@ -1106,15 +1174,36 @@ const UserProfile: React.FC = () => {
 
           {tab === "posts" && (
             <>
-              <button
-                onClick={() => navigate('/add-post')}
-                className="relative overflow-hidden w-full flex items-center justify-center gap-2 bg-black text-white
-                  font-bold py-3.5 rounded-xl transition-all duration-300 hover:bg-[#0072D1] hover:scale-[1.01] group text-sm shadow-sm"
-              >
-                <Plus className="w-4 h-4 relative z-10" />
-                <span className="relative z-10">Add New Post</span>
-                <div className="absolute inset-0 bg-white/20 transform -skew-x-12 -translate-x-full group-hover:translate-x-full transition-transform duration-700" />
-              </button>
+              {/* Show Add Post button only if verified */}
+              {isVerified && (
+                <button
+                  onClick={() => navigate('/add-post')}
+                  className="relative overflow-hidden w-full flex items-center justify-center gap-2 bg-black text-white
+                    font-bold py-3.5 rounded-xl transition-all duration-300 hover:bg-[#0072D1] hover:scale-[1.01] group text-sm shadow-sm"
+                >
+                  <Plus className="w-4 h-4 relative z-10" />
+                  <span className="relative z-10">Add New Post</span>
+                  <div className="absolute inset-0 bg-white/20 transform -skew-x-12 -translate-x-full group-hover:translate-x-full transition-transform duration-700" />
+                </button>
+              )}
+              
+              {/* Show verification notice if not verified */}
+              {!isVerified && (
+                <div className="bg-yellow-50 border border-yellow-200 rounded-2xl p-4 mb-4">
+                  <div className="flex items-start gap-3">
+                    <div className="w-8 h-8 rounded-full bg-yellow-100 flex items-center justify-center flex-shrink-0 mt-0.5">
+                      <Clock className="w-4 h-4 text-yellow-600" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold text-yellow-800">Account Verification Pending</p>
+                      <p className="text-xs text-yellow-700 mt-1">
+                        To start adding posts, please wait until your account is verified by the admin.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+              
               {loadingPosts ? (
                 <div className="flex justify-center py-8">
                   <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-[#0072D1]"></div>

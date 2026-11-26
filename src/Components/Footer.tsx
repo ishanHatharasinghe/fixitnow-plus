@@ -15,7 +15,7 @@ const Footer = () => {
 
   const handleNavigation = (path: string, requiresAuth: boolean = false) => {
     if (loading) return;
-    if (requiresAuth && !currentUser) { navigate("/select-role"); return; }
+    if (requiresAuth && !currentUser) { navigate("/selectrole"); return; }
     if (requiresAuth && currentUser && userRole === "seeker") {
       showToast("Only service providers and administrators can access this feature.", "warning");
       return;
@@ -25,7 +25,7 @@ const Footer = () => {
 
   const handleSendMessage = () => {
     if (!currentUser) {
-      navigate("/select-role");
+      navigate("/selectrole");
       return;
     }
 
@@ -105,7 +105,7 @@ const Footer = () => {
   };
 
   const serviceLinks = [
-    { label: "Find Place", onClick: () => handleNavigation("/browseplace", true) },
+    { label: "Find Service", onClick: () => handleNavigation("/browseplace", true) },
     { label: "Add Post", onClick: () => handleNavigation("/add-post", true) },
   ];
 

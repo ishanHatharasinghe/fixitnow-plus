@@ -15,8 +15,9 @@ const BookingCalendar: React.FC<BookingCalendarProps> = ({ bookings }) => {
   const [currentDate, setCurrentDate] = useState(new Date());
   const [hoveredDate, setHoveredDate] = useState<string | null>(null);
 
-  // Filter to show only approved bookings
-  const approvedBookings = bookings.filter((b) => b.status === "approved");
+  const calendarBookings = bookings.filter(
+    (booking) => booking.status === "pending" || booking.status === "approved"
+  );
 
   const getDaysInMonth = (date: Date) => {
     return new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
@@ -27,13 +28,16 @@ const BookingCalendar: React.FC<BookingCalendarProps> = ({ bookings }) => {
   };
 
   const getDateKey = (date: Date) => {
-    return date.toISOString().split("T")[0];
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
   };
 
   const getBookingsForDate = (year: number, month: number, day: number) => {
     const date = new Date(year, month, day);
     const dateKey = getDateKey(date);
-    return approvedBookings.filter((b) => getDateKey(b.bookingDate) === dateKey);
+    return calendarBookings.filter((booking) => getDateKey(booking.bookingDate) === dateKey);
   };
 
   const previousMonth = () => {

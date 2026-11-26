@@ -92,11 +92,15 @@ const parsePrice = (val: unknown): number => {
 const FullDetailsModal = ({
   card,
   onClose,
-  onNavigateToProvider
+  onNavigateToProvider,
+  isLoggedIn,
+  onLoginClick
 }: {
   card: any;
   onClose: () => void;
   onNavigateToProvider: (serviceProviderId: string) => void;
+  isLoggedIn: boolean;
+  onLoginClick: () => void;
 }) => {
   const [activeImg, setActiveImg] = useState(0);
 
@@ -126,9 +130,11 @@ const FullDetailsModal = ({
     { label: "Emergency Service",         value: card.emergency || "Not specified", isEmergency: true },
     { label: "Included Services",         value: Array.isArray(card.checklist) ? card.checklist.join(", ") : (card.includedServices || "Not specified") },
     { label: "Client Materials Required", value: card.clientMaterials || "Not specified" },
-    { label: "Owner Name",                value: card.ownerName || "Not specified" },
-    { label: "NIC Number",                value: card.nic || "Not specified" },
-    { label: "Address",                   value: card.ownerAddress || "Not specified" },
+    ...(isLoggedIn ? [
+      { label: "Owner Name", value: card.ownerName || "Not specified" },
+      { label: "NIC Number", value: card.nic || "Not specified" },
+      { label: "Address", value: card.ownerAddress || "Not specified" },
+    ] : []),
   ];
 
   const images = card.images && card.images.length > 0 ? card.images : [SampleImg];
@@ -243,31 +249,45 @@ const FullDetailsModal = ({
                 </p>
               </div>
 
-              <div className="rounded-xl border border-blue-100 bg-blue-50/40 p-3 flex flex-col gap-2">
-                <p className="text-[10px] font-bold text-[#0072D1] uppercase tracking-wider">
-                  Contact
-                </p>
-                <div className="flex items-center gap-2 text-[11px] text-gray-600 font-medium">
-                  <span className="w-[22px] h-[22px] rounded-md bg-blue-100 flex items-center justify-center flex-shrink-0">
-                    <Phone className="w-3 h-3 text-[#0072D1]" />
-                  </span>
-                  +94 {card.mobile || card.phone || "—"}
-                </div>
-                <div className="flex items-center gap-2 text-[11px] text-gray-600 font-medium">
-                  <span className="w-[22px] h-[22px] rounded-md bg-orange-100 flex items-center justify-center flex-shrink-0">
-                    <Mail className="w-3 h-3 text-[#FF5A00]" />
-                  </span>
-                  {card.email || "—"}
-                </div>
-                {card.ownerAddress && (
+              {isLoggedIn ? (
+                <div className="rounded-xl border border-blue-100 bg-blue-50/40 p-3 flex flex-col gap-2">
+                  <p className="text-[10px] font-bold text-[#0072D1] uppercase tracking-wider">
+                    Contact
+                  </p>
                   <div className="flex items-center gap-2 text-[11px] text-gray-600 font-medium">
-                    <span className="w-[22px] h-[22px] rounded-md bg-gray-100 flex items-center justify-center flex-shrink-0">
-                      <MapPin className="w-3 h-3 text-gray-400" />
+                    <span className="w-[22px] h-[22px] rounded-md bg-blue-100 flex items-center justify-center flex-shrink-0">
+                      <Phone className="w-3 h-3 text-[#0072D1]" />
                     </span>
-                    {card.ownerAddress}
+                    +94 {card.mobile || card.phone || "—"}
                   </div>
-                )}
-              </div>
+                  <div className="flex items-center gap-2 text-[11px] text-gray-600 font-medium">
+                    <span className="w-[22px] h-[22px] rounded-md bg-orange-100 flex items-center justify-center flex-shrink-0">
+                      <Mail className="w-3 h-3 text-[#FF5A00]" />
+                    </span>
+                    {card.email || "—"}
+                  </div>
+                  {card.ownerAddress && (
+                    <div className="flex items-center gap-2 text-[11px] text-gray-600 font-medium">
+                      <span className="w-[22px] h-[22px] rounded-md bg-gray-100 flex items-center justify-center flex-shrink-0">
+                        <MapPin className="w-3 h-3 text-gray-400" />
+                      </span>
+                      {card.ownerAddress}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="rounded-xl border border-orange-200 bg-orange-50 p-3 text-center">
+                  <p className="text-[11px] text-gray-600">
+                    Log in to view the provider profile or contact details.
+                  </p>
+                  <button
+                    onClick={onLoginClick}
+                    className="mt-2 bg-[#FF5A00] text-white font-bold text-xs py-2 px-4 rounded-lg transition-colors hover:bg-black"
+                  >
+                    Log in
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
@@ -301,28 +321,34 @@ const FullDetailsModal = ({
 
         {/* Footer */}
         <div className="flex items-center justify-between px-5 py-3 border-t border-gray-100 bg-gray-50/60 flex-shrink-0">
-          <div className="flex items-center gap-4">
-            <span className="flex items-center gap-1.5 text-[11px] text-gray-500 font-medium">
-              <Phone className="w-3.5 h-3.5 text-[#0072D1]" />
-              +94 {card.mobile || card.phone || "—"}
-            </span>
-            <span className="flex items-center gap-1.5 text-[11px] text-gray-500 font-medium">
-              <Mail className="w-3.5 h-3.5 text-[#FF5A00]" />
-              {card.email || "—"}
-            </span>
-          </div>
-          <button
-            onClick={() => {
-              if (card.serviceProviderId) {
-                onNavigateToProvider(card.serviceProviderId);
-                onClose();
-              }
-            }}
-            className="flex items-center gap-2 bg-[#FF5A00] hover:bg-[#0072D1] text-white font-bold text-xs py-2.5 px-4 rounded-[10px] transition-colors duration-200"
-          >
-            View Service Owner
-            <ChevronRight className="w-3.5 h-3.5" />
-          </button>
+          {isLoggedIn ? (
+            <>
+              <div className="flex items-center gap-4">
+                <span className="flex items-center gap-1.5 text-[11px] text-gray-500 font-medium">
+                  <Phone className="w-3.5 h-3.5 text-[#0072D1]" />
+                  +94 {card.mobile || card.phone || "—"}
+                </span>
+                <span className="flex items-center gap-1.5 text-[11px] text-gray-500 font-medium">
+                  <Mail className="w-3.5 h-3.5 text-[#FF5A00]" />
+                  {card.email || "—"}
+                </span>
+              </div>
+              <button
+                onClick={() => {
+                  if (card.serviceProviderId) {
+                    onNavigateToProvider(card.serviceProviderId);
+                    onClose();
+                  }
+                }}
+                className="flex items-center gap-2 bg-[#FF5A00] hover:bg-[#0072D1] text-white font-bold text-xs py-2.5 px-4 rounded-[10px] transition-colors duration-200"
+              >
+                View Service Owner
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </>
+          ) : (
+            <p className="text-xs text-gray-500">Log in to view provider details.</p>
+          )}
         </div>
       </div>
     </div>
@@ -352,6 +378,8 @@ const ServiceCard = ({
       <img
         src={card.img}
         alt={card.title}
+        loading="lazy"
+        decoding="async"
         className="w-full h-full object-cover"
       />
       {/* Dark overlay */}
@@ -401,21 +429,23 @@ const ServiceCard = ({
       {/* Divider */}
       <div className="border-t border-gray-100" />
 
-      {/* Contact info */}
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-center gap-2 text-[11px] text-gray-500 font-medium">
-          <span className="w-[22px] h-[22px] rounded-md bg-blue-50 flex items-center justify-center flex-shrink-0">
-            <Phone className="w-3 h-3 text-[#0072D1]" />
-          </span>
-          +94 {card.phone || card.mobile}
+      {/* Contact info is only shown to signed-in users. */}
+      {isLoggedIn && (
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center gap-2 text-[11px] text-gray-500 font-medium">
+            <span className="w-[22px] h-[22px] rounded-md bg-blue-50 flex items-center justify-center flex-shrink-0">
+              <Phone className="w-3 h-3 text-[#0072D1]" />
+            </span>
+            +94 {card.phone || card.mobile}
+          </div>
+          <div className="flex items-center gap-2 text-[11px] text-gray-500 font-medium">
+            <span className="w-[22px] h-[22px] rounded-md bg-orange-50 flex items-center justify-center flex-shrink-0">
+              <Mail className="w-3 h-3 text-[#FF5A00]" />
+            </span>
+            {card.email}
+          </div>
         </div>
-        <div className="flex items-center gap-2 text-[11px] text-gray-500 font-medium">
-          <span className="w-[22px] h-[22px] rounded-md bg-orange-50 flex items-center justify-center flex-shrink-0">
-            <Mail className="w-3 h-3 text-[#FF5A00]" />
-          </span>
-          {card.email}
-        </div>
-      </div>
+      )}
 
       {/* CTA */}
       {isLoggedIn ? (
@@ -430,13 +460,20 @@ const ServiceCard = ({
         </div>
       ) : (
         <div className="w-full bg-orange-50 border border-orange-200 rounded-xl p-3 text-center mt-1">
-          <p className="text-[#FF5A00] font-bold text-xs mb-0.5">Please log in first</p>
-          <p className="text-gray-400 text-[11px]">Log in to view full service details.</p>
+          <button
+            onClick={() => onViewDetails(card)}
+            className="w-full bg-[#FF5A00] text-white font-bold text-xs py-2.5 px-4 rounded-lg transition-all duration-300 hover:bg-black"
+          >
+            View Post
+          </button>
+          <p className="text-gray-500 text-[11px] mt-2">
+            Log in to view provider profile or contact details.
+          </p>
           <button
             onClick={onLoginClick}
-            className="mt-2.5 bg-[#FF5A00] text-white font-bold text-xs py-2 px-5 rounded-lg transition-all duration-300 hover:bg-black"
+            className="mt-1 text-[#FF5A00] font-bold text-[11px] hover:text-black"
           >
-            Login
+            Log in
           </button>
         </div>
       )}
@@ -725,6 +762,8 @@ const BrowsePlace = () => {
   const [selectedCard, setSelectedCard] = useState<any>(null);
   const [posts, setPosts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadPosts, setReloadPosts] = useState(0);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [selectedServiceProvider, setSelectedServiceProvider] = useState<{
     id: string;
@@ -768,21 +807,20 @@ const BrowsePlace = () => {
     }
   }, [routerLocation.search]);
 
-  // ── Fetch approved posts ─────────────────────────────────────────────────────
+  // ── Listen for approved posts in real time ─────────────────────────────────
   useEffect(() => {
-    const fetchPosts = async () => {
-      try {
-        setLoading(true);
-        const approvedPosts = await postService.getPostsByStatus("approved", 100);
-        setPosts(approvedPosts);
-      } catch (error) {
-        console.error("Error fetching posts:", error);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchPosts();
-  }, []);
+    setLoading(true);
+    setLoadError(false);
+    const unsubscribe = postService.subscribeToPostsByStatus("approved", (approvedPosts) => {
+      setPosts(approvedPosts);
+      setLoading(false);
+    }, 100, (error) => {
+      console.error("Error loading approved posts:", error);
+      setLoadError(true);
+      setLoading(false);
+    });
+    return () => unsubscribe();
+  }, [currentUser?.uid, reloadPosts]);
 
   // ── Close service dropdown on outside click ──────────────────────────────────
   useEffect(() => {
@@ -833,6 +871,7 @@ const BrowsePlace = () => {
         const matchesSearch =
           norm(post.location).includes(q) ||
           norm(post.specificCities).includes(q) ||
+          norm(post.ownerAddress).includes(q) ||
           norm(post.title).includes(q) ||
           norm(post.description).includes(q) ||
           norm(post.keywords).includes(q) ||
@@ -989,12 +1028,6 @@ const BrowsePlace = () => {
   });
 
   const handleViewDetails = (card: any) => {
-    if (!isLoggedIn) {
-      navigate("/selectrole", {
-        state: { from: routerLocation.pathname + routerLocation.search },
-      });
-      return;
-    }
     setSelectedCard(card);
   };
 
@@ -1100,6 +1133,17 @@ const BrowsePlace = () => {
             <div className="flex justify-center items-center py-12">
               <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[#FF5A00]"></div>
             </div>
+          ) : loadError ? (
+            <div className="flex flex-col items-center justify-center py-20 text-center">
+              <p className="font-bold text-gray-700 mb-2">Services could not be loaded.</p>
+              <p className="text-sm text-gray-500 mb-4">Please check your connection and try again.</p>
+              <button
+                onClick={() => setReloadPosts((attempt) => attempt + 1)}
+                className="px-5 py-2 bg-[#FF5A00] text-white font-bold text-sm rounded-xl hover:bg-black transition-colors"
+              >
+                Try again
+              </button>
+            </div>
           ) : filteredPosts.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-20 text-center">
               <div className="w-16 h-16 rounded-full bg-gray-100 flex items-center justify-center mb-4">
@@ -1171,6 +1215,10 @@ const BrowsePlace = () => {
           card={selectedCard}
           onClose={() => setSelectedCard(null)}
           onNavigateToProvider={(id) => navigate(`/public-profile/${id}`)}
+          isLoggedIn={isLoggedIn}
+          onLoginClick={() => navigate("/selectrole", {
+            state: { from: routerLocation.pathname + routerLocation.search }
+          })}
         />
       )}
 

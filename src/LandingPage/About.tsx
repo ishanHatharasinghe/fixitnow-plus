@@ -8,7 +8,7 @@ import Image1 from "../assets/AboutSection/img1.webp";
 import Image2 from "../assets/AboutSection/img2.webp";
 import Image3 from "../assets/AboutSection/img3.webp";
 import Image4 from "../assets/AboutSection/img4.webp";
-import Image5 from "../assets/AboutSection/mainimg.webp";
+import Image5 from "../assets/AboutSection/img5.webp";
 
 const cardsData = [
   {
@@ -115,13 +115,15 @@ const About = () => {
         </div>
 
         {/* Right: Main Image */}
-        <div className="flex-1 w-full max-w-md md:max-w-none">
+        <div className="flex-1 w-full max-w-md md:max-w-none aspect-[3/2]">
           <img
             src={MainImage}
             alt="Service Professional"
+            width={900}
+            height={600}
             loading="lazy"
             decoding="async"
-            className="w-full h-auto object-cover rounded-[2.5rem] shadow-xl"
+            className="w-full h-full object-cover rounded-[2.5rem] shadow-xl"
           />
         </div>
       </div>
@@ -139,6 +141,8 @@ const About = () => {
               <img
                 src={card.img}
                 alt={card.title}
+                width={600}
+                height={400}
                 loading="lazy"
                 decoding="async"
                 className="w-full h-full object-cover"
@@ -171,6 +175,10 @@ const About = () => {
             <img
               src={cardsData[currentCard].img}
               alt={cardsData[currentCard].title}
+              width={600}
+              height={400}
+              loading="lazy"
+              decoding="async"
               className="w-full h-full object-cover"
             />
           </div>

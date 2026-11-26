@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { auth, db } from '../firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import type { User } from 'firebase/auth';
-import { doc, getDoc, onSnapshot, type Unsubscribe } from 'firebase/firestore';
+import { doc, onSnapshot, type Unsubscribe } from 'firebase/firestore';
 
 interface UserProfile {
   uid: string;
@@ -17,6 +17,8 @@ interface UserProfile {
   phoneNumber?: string;
   address?: string;
   nic?: string;
+  verification_status?: 'pending' | 'approved' | 'rejected';
+  isVerified?: boolean;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -70,7 +72,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
               setUserProfile({
                 ...userData,
                 photoURL: profileImage,
-                profilePicture: profileImage as any,
+                profilePicture: profileImage,
                 createdAt: userData.createdAt ? new Date(userData.createdAt) : undefined,
                 updatedAt: userData.updatedAt ? new Date(userData.updatedAt) : undefined
               });

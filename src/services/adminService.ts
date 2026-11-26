@@ -167,6 +167,43 @@ export const adminService = {
     });
   },
 
+  async approveProvider(userId: string, adminId: string, adminName: string): Promise<void> {
+    const userRef = doc(collection(db, 'users'), userId);
+    await updateDoc(userRef, {
+      verification_status: 'approved',
+      isVerified: true,
+      updatedAt: new Date()
+    });
+
+    await this.createAdminLog({
+      action: 'user_activated',
+      targetId: userId,
+      targetType: 'user',
+      adminId,
+      adminName,
+      metadata: { providerVerification: 'approved' }
+    });
+  },
+
+  async rejectProvider(userId: string, adminId: string, adminName: string, reason?: string): Promise<void> {
+    const userRef = doc(collection(db, 'users'), userId);
+    await updateDoc(userRef, {
+      verification_status: 'rejected',
+      isVerified: false,
+      updatedAt: new Date()
+    });
+
+    await this.createAdminLog({
+      action: 'user_suspended',
+      targetId: userId,
+      targetType: 'user',
+      adminId,
+      adminName,
+      reason,
+      metadata: { providerVerification: 'rejected' }
+    });
+  },
+
   // Approve a review
   async approveReview(reviewId: string, adminId: string, adminName: string): Promise<void> {
     const reviewRef = doc(collection(db, 'reviews'), reviewId);
@@ -271,5 +308,67 @@ export const adminService = {
       rejectedPosts,
       totalAdminActions: adminLogsSnapshot.docs.length
     };
+  },
+
+  // Mark a post as admin-viewed (seen)
+  async markPostAsViewed(postId: string): Promise<void> {
+    const postRef = doc(db, 'posts', postId);
+    await updateDoc(postRef, {
+      isAdminViewed: true,
+      adminViewedAt: new Date()
+    });
+  },
+
+  // Mark a provider/user as admin-viewed (seen)
+  async markProviderAsViewed(userId: string): Promise<void> {
+    const userRef = doc(db, 'users', userId);
+    await updateDoc(userRef, {
+      isAdminViewed: true,
+      adminViewedAt: new Date()
+    });
+  },
+
+  // Get count of unseen posts (pending status + not viewed)
+  async getUnseenPostsCount(): Promise<number> {
+    const postsSnapshot = await getDocs(collection(db, 'posts'));
+    return postsSnapshot.docs.filter(doc => {
+      const data = doc.data();
+      return data.status === 'pending' && !data.isAdminViewed;
+    }).length;
+  },
+
+  // Get count of unseen providers (pending verification + not viewed)
+  async getUnseenProvidersCount(): Promise<number> {
+    const usersSnapshot = await getDocs(collection(db, 'users'));
+    return usersSnapshot.docs.filter(doc => {
+      const data = doc.data();
+      return data.role === 'service_provider' && 
+             data.verification_status === 'pending' && 
+             !data.isAdminViewed;
+    }).length;
+  },
+
+  // Get list of unseen posts
+  async getUnseenPosts(): Promise<any[]> {
+    const postsSnapshot = await getDocs(collection(db, 'posts'));
+    return postsSnapshot.docs
+      .filter(doc => {
+        const data = doc.data();
+        return data.status === 'pending' && !data.isAdminViewed;
+      })
+      .map(doc => ({ id: doc.id, ...doc.data() }));
+  },
+
+  // Get list of unseen providers
+  async getUnseenProviders(): Promise<any[]> {
+    const usersSnapshot = await getDocs(collection(db, 'users'));
+    return usersSnapshot.docs
+      .filter(doc => {
+        const data = doc.data();
+        return data.role === 'service_provider' && 
+               data.verification_status === 'pending' && 
+               !data.isAdminViewed;
+      })
+      .map(doc => ({ id: doc.id, ...doc.data() }));
   }
 };

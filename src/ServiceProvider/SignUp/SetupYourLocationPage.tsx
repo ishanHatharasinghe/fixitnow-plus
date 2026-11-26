@@ -405,7 +405,7 @@ const SetupYourLocationPage = () => {
   const [touched, setTouched] = useState<Record<string, boolean>>({});
 
   const validate = () => {
-    let newErrors: Record<string, string> = {};
+    const newErrors: Record<string, string> = {};
     if (!localData.username.trim()) newErrors.username = "Username is required";
     if (!localData.country) newErrors.country = "Country is required";
     if (!localData.district) newErrors.district = "District is required";

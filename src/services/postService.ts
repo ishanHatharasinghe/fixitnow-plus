@@ -20,7 +20,9 @@ import {
   orderBy,
   limit,
   serverTimestamp,
-  Timestamp
+  Timestamp,
+  onSnapshot,
+  type Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '../firebase';
 
@@ -151,6 +153,39 @@ export const postService = {
       query(postsCollection, where('status', '==', 'approved'), limit(limitCount))
     );
     return sortNewest(snap.docs.map(docToPost));
+  },
+
+  subscribeToPostsByServiceProvider(
+    serviceProviderId: string,
+    callback: (posts: Post[]) => void
+  ): Unsubscribe {
+    const q = query(postsCollection, where('serviceProviderId', '==', serviceProviderId));
+    return onSnapshot(q, (snap) => {
+      callback(sortNewest(snap.docs.map(docToPost)));
+    });
+  },
+
+  subscribeToPostsByStatus(
+    status: Post['status'],
+    callback: (posts: Post[]) => void,
+    limitCount: number = 100,
+    onError?: (error: Error) => void
+  ): Unsubscribe {
+    const q = query(postsCollection, where('status', '==', status), limit(limitCount));
+    return onSnapshot(q, (snap) => {
+      callback(sortNewest(snap.docs.map(docToPost)));
+    }, onError);
+  },
+
+  subscribeToAllPosts(
+    callback: (posts: Post[]) => void,
+    limitCount?: number
+  ): Unsubscribe {
+    let q = query(postsCollection, orderBy('createdAt', 'desc'));
+    if (limitCount) q = query(q, limit(limitCount));
+    return onSnapshot(q, (snap) => {
+      callback(snap.docs.map(docToPost));
+    });
   },
 
   /**

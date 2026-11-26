@@ -1,5 +1,52 @@
 rules_version = '2';
 service cloud.firestore {
+  function isAdmin() {
+    return request.auth != null && request.auth.token.email == 'ishanhatharasinghe222@gmail.com';
+  }
+
+  function isOwner(userId) {
+    return request.auth != null && request.auth.uid == userId;
+  }
+
+  function isValidStringList(value) {
+    return value is list;
+  }
+
+  function isTrustedProvider(data) {
+    return data != null
+      && data.role == 'service_provider'
+      && data.verification_status == 'approved'
+      && data.isVerified == true;
+  }
+
+  function validUserProfile(data, userId) {
+    return data.uid == userId
+      && data.email is string
+      && data.role in ['seeker', 'service_provider', 'admin']
+      && (!('firstName' in data) || data.firstName is string)
+      && (!('lastName' in data) || data.lastName is string)
+      && (!('displayName' in data) || data.displayName is string)
+      && (!('phoneNumber' in data) || data.phoneNumber is string)
+      && (!('bio' in data) || data.bio is string)
+      && (!('nic' in data) || data.nic is string)
+      && (!('idNumber' in data) || data.idNumber is string)
+      && (!('verification_status' in data) || data.verification_status in ['pending', 'approved', 'rejected'])
+      && (!('isVerified' in data) || data.isVerified is bool)
+      && (!('services' in data) || isValidStringList(data.services))
+      && (!('availableServices' in data) || isValidStringList(data.availableServices))
+      && (!('education' in data) || data.education is list)
+      && (!('certifications' in data) || data.certifications is list)
+      && (!('projects' in data) || data.projects is list)
+      && (!('experience' in data) || data.experience is list)
+      && (!('socialLinks' in data) || data.socialLinks is map)
+      && (!('profilePicture' in data) || data.profilePicture is string)
+      && (!('photoURL' in data) || data.photoURL is string)
+      && (!('idFrontImage' in data) || data.idFrontImage is string)
+      && (!('idBackImage' in data) || data.idBackImage is string)
+      && (!('createdAt' in data) || data.createdAt is timestamp)
+      && (!('updatedAt' in data) || data.updatedAt is timestamp);
+  }
+
   match /databases/{database}/documents {
 
     // ── Public ────────────────────────────────────────────────────────────────
@@ -9,25 +56,16 @@ service cloud.firestore {
 
     // ── Users ─────────────────────────────────────────────────────────────────
     match /users/{userId} {
-      allow get: if true;
-      allow create: if request.auth != null && request.auth.uid == userId;
-      allow update: if request.auth != null && request.auth.uid == userId;
-      allow delete: if request.auth != null && request.auth.uid == userId;
+      allow get: if request.auth != null;
+      allow list: if request.auth != null;
+      allow create: if isOwner(userId) && validUserProfile(request.resource.data, userId);
+      allow update: if isOwner(userId) && validUserProfile(request.resource.data, userId);
+      allow delete: if isOwner(userId) || isAdmin();
     }
-    
-    // Allow querying users collection by email (for email validation during signup)
-    // This is safe because it only exposes the email field check, not full user data
-    match /users/{document=**} {
-      // Allow unauthenticated users to query by email for signup validation
-      allow read: if request.auth == null || request.auth != null;
-      allow create: if request.auth != null && request.auth.uid == request.resource.data.uid;
-      allow update: if request.auth != null && request.auth.uid == resource.data.uid;
-      allow delete: if request.auth != null && request.auth.uid == resource.data.uid;
-    }
-    
+
     // Admin has full access to all user documents
     match /users/{document=**} {
-      allow read, write: if request.auth.token.email == 'ishanhatharasinghe222@gmail.com';
+      allow read, write: if isAdmin();
     }
 
     // ── Posts ──────────────────────────────────────────────────────────────────
@@ -35,24 +73,25 @@ service cloud.firestore {
       allow get: if resource.data.status == 'approved' ||
                  request.auth != null && (
                    request.auth.uid == resource.data.serviceProviderId ||
-                   request.auth.token.email == 'ishanhatharasinghe222@gmail.com'
+                   isAdmin()
                  );
-      allow list: if request.auth != null;
+      allow list: if request.auth != null || resource.data.status == 'approved';
       allow create: if request.auth != null &&
                     request.resource.data.serviceProviderId == request.auth.uid &&
-                    request.resource.data.status == 'pending';
+                    request.resource.data.status == 'pending' &&
+                    isTrustedProvider(get(/databases/$(database)/documents/users/$(request.auth.uid)).data);
       allow update: if request.auth != null && (
                       request.auth.uid == resource.data.serviceProviderId ||
-                      request.auth.token.email == 'ishanhatharasinghe222@gmail.com'
+                      isAdmin()
                     ) && (
                       resource.data.status == 'pending' ||
                       resource.data.status == 'draft' ||
                       resource.data.status == 'rejected' ||
                       resource.data.status == 'approved' ||
-                      request.auth.token.email == 'ishanhatharasinghe222@gmail.com'
+                      isAdmin()
                     );
       allow delete: if request.auth != null &&
-              request.auth.uid == resource.data.serviceProviderId;
+              (request.auth.uid == resource.data.serviceProviderId || isAdmin());
     }
 
     // ── Reviews ───────────────────────────────────────────────────────────────
@@ -92,10 +131,24 @@ service cloud.firestore {
       allow list: if request.auth != null;
       allow create: if request.auth != null && (
                       request.auth.token.email == 'ishanhatharasinghe222@gmail.com' ||
-                      request.resource.data.type in ['post_approved', 'post_declined'] ||
+                      request.resource.data.type in ['post_approved', 'post_declined', 'provider_verified', 'provider_rejected'] ||
                       request.resource.data.type == 'new_message' ||
                       request.resource.data.type == 'booking_request' ||
-                      request.resource.data.type in ['booking_approved', 'booking_declined', 'booking_cancelled']
+                      request.resource.data.type in ['booking_approved', 'booking_declined', 'booking_cancelled'] ||
+                      (
+                        request.resource.data.type in ['booking_reminder', 'booking_overdue'] &&
+                        request.resource.data.bookingId is string &&
+                        exists(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)) &&
+                        request.auth.uid in [
+                          get(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.customerId,
+                          get(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.providerId
+                        ] &&
+                        request.resource.data.recipientId in [
+                          get(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.customerId,
+                          get(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.providerId
+                        ] &&
+                        get(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.status == 'approved'
+                      )
                     );
       allow update: if request.auth != null && (
                       request.auth.token.email == 'ishanhatharasinghe222@gmail.com' ||
@@ -180,6 +233,19 @@ service cloud.firestore {
                        request.resource.data.status == 'completed' &&
                        resource.data.status == 'approved' &&
                        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+                      // Participants may claim each approved-booking reminder once
+                      (request.auth.uid in [resource.data.customerId, resource.data.providerId] &&
+                       resource.data.status == 'approved' &&
+                       request.resource.data.reminderDayBeforeSent == true &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reminderDayBeforeSent'])) ||
+                      (request.auth.uid in [resource.data.customerId, resource.data.providerId] &&
+                       resource.data.status == 'approved' &&
+                       request.resource.data.reminderThreeHoursSent == true &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reminderThreeHoursSent'])) ||
+                      (request.auth.uid in [resource.data.customerId, resource.data.providerId] &&
+                       resource.data.status == 'approved' &&
+                       request.resource.data.overdueReminderSent == true &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['overdueReminderSent'])) ||
                       // Admin: full control
                       request.auth.token.email == 'ishanhatharasinghe222@gmail.com'
                     );

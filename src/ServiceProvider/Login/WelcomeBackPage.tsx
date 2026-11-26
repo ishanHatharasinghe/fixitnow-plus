@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { Mail, Lock, Eye, EyeOff } from "lucide-react";
 import { signInWithEmailAndPassword } from "firebase/auth";
-import { auth } from "../../firebase";
+import { auth, db } from "../../firebase";
+import { doc, getDoc } from "firebase/firestore";
 import { useNavigate } from "react-router-dom";
-import { useAuth } from "../../../src/contexts/AuthContext";
 import Img from "../../assets/Backgrounds/loginscreen.png";
 
 const WelcomeBackPage = () => {
@@ -13,7 +13,6 @@ const WelcomeBackPage = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const navigate = useNavigate();
-  const { userRole } = useAuth();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -21,15 +20,20 @@ const WelcomeBackPage = () => {
     setError('');
 
     try {
-      await signInWithEmailAndPassword(auth, email, password);
-      
-      // Redirect based on user role
-      if (userRole === 'admin') {
-        navigate('/admin/dashboard');
-      } else if (userRole === 'service_provider') {
-        navigate('/');
+      const credential = await signInWithEmailAndPassword(auth, email, password);
+
+      const profileSnap = await getDoc(doc(db, "users", credential.user.uid));
+      const isAdmin = credential.user.email === "ishanhatharasinghe222@gmail.com";
+      const role = isAdmin
+        ? "admin"
+        : (profileSnap.data()?.role as "seeker" | "service_provider" | undefined);
+
+      if (role === "admin" || isAdmin) {
+        navigate("/admin/dashboard", { replace: true });
+      } else if (role === "service_provider") {
+        navigate("/profile", { replace: true });
       } else {
-        navigate('/');
+        navigate("/", { replace: true });
       }
     } catch (err: any) {
       console.error('Login error:', err);

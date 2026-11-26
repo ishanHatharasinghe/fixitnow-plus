@@ -271,7 +271,24 @@ const AdminPostManagement: React.FC = () => {
     }
   };
 
-  useEffect(() => { fetchPosts(); }, []);
+  useEffect(() => {
+    let unsubscribe = () => {};
+    const loadLivePosts = () => {
+      setLoading(true);
+      unsubscribe = postService.subscribeToAllPosts((all) => {
+        const normalised = all.map((p: any) => ({
+          ...p,
+          createdAt: toDate(p.createdAt),
+          updatedAt: toDate(p.updatedAt),
+        }));
+        setPosts(normalised as PostRow[]);
+        setLoading(false);
+      });
+    };
+
+    loadLivePosts();
+    return () => unsubscribe();
+  }, []);
 
   // ── Approve ───────────────────────────────────────────────────────────────────
 

@@ -3,6 +3,8 @@ import { useAuth } from "../contexts/AuthContext";
 import { userService } from "../services/userService";
 import { useNavigate } from "react-router-dom";
 import { updatePassword, EmailAuthProvider, reauthenticateWithCredential } from "firebase/auth";
+import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
+import { storage } from "../firebase";
 import {
   User,
   Mail,
@@ -18,7 +20,15 @@ import {
   Lock,
   Eye,
   EyeOff,
-  X
+  X,
+  Briefcase,
+  GraduationCap,
+  FolderOpen,
+  Link2,
+  Award,
+  Building2,
+  CheckSquare,
+  FileText,
 } from "lucide-react";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -56,6 +66,59 @@ const inputCls =
   "outline-none focus:border-[#0072D1] focus:ring-1 focus:ring-[#0072D1]/20 transition-colors bg-white";
 
 const labelCls = "text-xs font-semibold text-gray-600 mb-1 block";
+
+const makeId = () => `id-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+
+const emptyEducation = () => ({
+  id: makeId(),
+  degree: "",
+  institution: "",
+  fieldOfStudy: "",
+  startYear: "",
+  endYear: "",
+  description: "",
+  attachmentUrl: "",
+  attachmentName: "",
+});
+
+const emptyCertification = () => ({
+  id: makeId(),
+  title: "",
+  issuedBy: "",
+  issueDate: "",
+  expiryDate: "",
+  description: "",
+  attachmentUrl: "",
+  attachmentName: "",
+});
+
+const emptyExperience = () => ({
+  id: makeId(),
+  company: "",
+  role: "",
+  duration: "",
+  description: "",
+  currentRole: false,
+});
+
+const emptyProject = () => ({
+  id: makeId(),
+  title: "",
+  description: "",
+  client: "",
+  projectDate: "",
+  technologies: "",
+  coverImage: "",
+  projectUrl: "",
+  status: "completed",
+});
+
+const uploadToStorage = async (file: File, uid: string, folder: string) => {
+  const safeName = (file.name || "document").replace(/\s+/g, "-").toLowerCase();
+  const storageRef = ref(storage, `provider-profile/${uid}/${folder}/${Date.now()}-${safeName}`);
+  const snapshot = await uploadBytes(storageRef, file);
+  return getDownloadURL(snapshot.ref);
+};
 
 // ─── Save Button ──────────────────────────────────────────────────────────────
 
@@ -213,8 +276,8 @@ const PersonalInfoSection = ({
             <label className={labelCls}>First Name</label>
             <input
               type="text"
-              name="displayName"
-              value={formData.displayName}
+              name="firstName"
+              value={formData.firstName || ""}
               onChange={handleInputChange}
               className={inputCls}
               placeholder="First name"
@@ -262,6 +325,39 @@ const PersonalInfoSection = ({
               />
             </div>
           </div>
+          <div className="md:col-span-2">
+            <label className={labelCls}>Street Address</label>
+            <input
+              type="text"
+              name="street"
+              value={formData.street || ""}
+              onChange={handleInputChange}
+              className={inputCls}
+              placeholder="Street address"
+            />
+          </div>
+          <div>
+            <label className={labelCls}>District / City</label>
+            <input 
+              type="text" 
+              name="city"
+              value={formData.city || ""}
+              onChange={handleInputChange}
+              className={inputCls} 
+              placeholder="District or city" 
+            />
+          </div>
+          <div>
+            <label className={labelCls}>Division / State</label>
+            <input 
+              type="text" 
+              name="division"
+              value={formData.division || ""}
+              onChange={handleInputChange}
+              className={inputCls} 
+              placeholder="Division or state" 
+            />
+          </div>
           <div>
             <label className={labelCls}>Country</label>
             <input 
@@ -271,28 +367,6 @@ const PersonalInfoSection = ({
               onChange={handleInputChange}
               className={inputCls} 
               placeholder="Country" 
-            />
-          </div>
-          <div>
-            <label className={labelCls}>City</label>
-            <input 
-              type="text" 
-              name="city"
-              value={formData.city || ""}
-              onChange={handleInputChange}
-              className={inputCls} 
-              placeholder="City" 
-            />
-          </div>
-          <div>
-            <label className={labelCls}>Division</label>
-            <input 
-              type="text" 
-              name="division"
-              value={formData.division || ""}
-              onChange={handleInputChange}
-              className={inputCls} 
-              placeholder="Division" 
             />
           </div>
           <div>
@@ -307,14 +381,21 @@ const PersonalInfoSection = ({
             />
           </div>
           <div className="md:col-span-2">
-            <label className={labelCls}>Address</label>
+            <label className={labelCls}>Full Address Preview</label>
             <input
               type="text"
               name="address"
-              value={formData.address}
+              value={[
+                formData.postalCode,
+                formData.street,
+                formData.city,
+                formData.division,
+                formData.country,
+              ].filter(Boolean).join(", ")}
               onChange={handleInputChange}
-              className={inputCls}
-              placeholder="Full address"
+              className={`${inputCls} bg-gray-50`}
+              placeholder="Postal code, street, district, division, country"
+              readOnly
             />
           </div>
           <div className="md:col-span-2">
@@ -712,6 +793,317 @@ const NAV_ITEMS: { key: SettingsTab; label: string; icon: any }[] = [
   { key: "service", label: "Providing Service", icon: Pencil }
 ];
 
+const AdvancedProfileSection = ({
+  profile,
+  onChange,
+  onSave,
+  saving,
+}: {
+  profile: any;
+  onChange: (value: any) => void;
+  onSave: () => void;
+  saving: boolean;
+}) => {
+  const updateSection = (section: "education" | "certifications" | "experience" | "projects", index: number, field: string, value: any) => {
+    const next = [...(profile[section] || [])];
+    next[index] = { ...next[index], [field]: value };
+    onChange({ ...profile, [section]: next });
+  };
+
+  const addItem = (section: "education" | "certifications" | "experience" | "projects") => {
+    const empty =
+      section === "education" ? emptyEducation() :
+      section === "certifications" ? emptyCertification() :
+      section === "experience" ? emptyExperience() :
+      emptyProject();
+    onChange({ ...profile, [section]: [...(profile[section] || []), empty] });
+  };
+
+  const removeItem = (section: "education" | "certifications" | "experience" | "projects", index: number) => {
+    const next = (profile[section] || []).filter((_: any, i: number) => i !== index);
+    onChange({ ...profile, [section]: next });
+  };
+
+  const handleUpload = async (file: File, section: string, index: number, field: string) => {
+    if (!file) return;
+    try {
+      const url = await uploadToStorage(file, (profile.uid || "user"), section);
+      updateSection(section as any, index, field, url);
+      if (field === "attachmentUrl") {
+        updateSection(section as any, index, "attachmentName", file.name);
+      }
+      if (field === "coverImage") {
+        updateSection(section as any, index, "coverImage", url);
+      }
+    } catch (error) {
+      console.error("Upload error:", error);
+      alert("File upload failed. Please try again.");
+    }
+  };
+
+  const updateSocial = (field: string, value: string) => {
+    onChange({ ...profile, socialLinks: { ...(profile.socialLinks || {}), [field]: value } });
+  };
+
+  const socialOptions = [
+    { key: "linkedIn", label: "LinkedIn" },
+    { key: "facebook", label: "Facebook" },
+    { key: "instagram", label: "Instagram" },
+    { key: "whatsapp", label: "WhatsApp" },
+    { key: "website", label: "Website" },
+    { key: "portfolio", label: "Portfolio" },
+    { key: "behance", label: "Behance" },
+    { key: "dribbble", label: "Dribbble" },
+    { key: "youtube", label: "YouTube" },
+  ];
+
+  return (
+    <div id="advanced" className="bg-white border border-[#0072D1]/30 rounded-2xl p-5 md:p-7 shadow-sm">
+      <div className="flex items-center justify-between mb-6">
+        <div>
+          <h2 className="text-xl font-black text-gray-900">Trust Profile</h2>
+          <p className="text-xs text-gray-500 mt-1">Highlight your education, certifications, experience, projects, and links.</p>
+        </div>
+        <SaveBtn label="Save profile" loading={saving} onClick={onSave} />
+      </div>
+
+      <div className="space-y-6">
+        <div className="rounded-2xl border border-gray-200 p-4 bg-slate-50">
+          <div className="flex items-center gap-2 mb-4">
+            <GraduationCap className="w-4 h-4 text-[#0072D1]" />
+            <h3 className="font-black text-gray-900 text-base">Education</h3>
+          </div>
+          <div className="space-y-4">
+            {(profile.education || []).map((item: any, index: number) => (
+              <div key={item.id || index} className="rounded-xl border border-gray-200 bg-white p-4 space-y-3">
+                <div className="grid md:grid-cols-2 gap-3">
+                  <div>
+                    <label className={labelCls}>Degree / Qualification</label>
+                    <input value={item.degree || ""} onChange={(e) => updateSection("education", index, "degree", e.target.value)} className={inputCls} />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Institution</label>
+                    <input value={item.institution || ""} onChange={(e) => updateSection("education", index, "institution", e.target.value)} className={inputCls} />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Field of study</label>
+                    <input value={item.fieldOfStudy || ""} onChange={(e) => updateSection("education", index, "fieldOfStudy", e.target.value)} className={inputCls} />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className={labelCls}>Start year</label>
+                      <input value={item.startYear || ""} onChange={(e) => updateSection("education", index, "startYear", e.target.value)} className={inputCls} />
+                    </div>
+                    <div>
+                      <label className={labelCls}>End year</label>
+                      <input value={item.endYear || ""} onChange={(e) => updateSection("education", index, "endYear", e.target.value)} className={inputCls} />
+                    </div>
+                  </div>
+                </div>
+                <div>
+                  <label className={labelCls}>Description</label>
+                  <textarea rows={2} value={item.description || ""} onChange={(e) => updateSection("education", index, "description", e.target.value)} className={`${inputCls} resize-none`} />
+                </div>
+                <div>
+                  <label className={labelCls}>Certificate / proof document</label>
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <input type="file" accept=".pdf,.jpg,.jpeg,.png,image/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleUpload(f, "education", index, "attachmentUrl"); }} className="block w-full text-xs text-gray-500 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:bg-[#0072D1]/10 file:text-[#0072D1] file:font-semibold" />
+                    {item.attachmentName && <span className="text-xs text-gray-500">{item.attachmentName}</span>}
+                  </div>
+                </div>
+                <button type="button" onClick={() => removeItem("education", index)} className="text-xs text-red-600 font-semibold">Remove</button>
+              </div>
+            ))}
+            <button type="button" onClick={() => addItem("education")} className="inline-flex items-center gap-2 bg-[#0072D1]/10 text-[#0072D1] px-3 py-2 rounded-xl text-sm font-semibold"><Plus className="w-4 h-4" /> Add education</button>
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-gray-200 p-4 bg-slate-50">
+          <div className="flex items-center gap-2 mb-4">
+            <Award className="w-4 h-4 text-[#0072D1]" />
+            <h3 className="font-black text-gray-900 text-base">Certifications</h3>
+          </div>
+          <div className="space-y-4">
+            {(profile.certifications || []).map((item: any, index: number) => (
+              <div key={item.id || index} className="rounded-xl border border-gray-200 bg-white p-4 space-y-3">
+                <div className="grid md:grid-cols-2 gap-3">
+                  <div>
+                    <label className={labelCls}>Certificate title</label>
+                    <input value={item.title || ""} onChange={(e) => updateSection("certifications", index, "title", e.target.value)} className={inputCls} />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Issued by</label>
+                    <input value={item.issuedBy || ""} onChange={(e) => updateSection("certifications", index, "issuedBy", e.target.value)} className={inputCls} />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Issue date</label>
+                    <input type="date" value={item.issueDate || ""} onChange={(e) => updateSection("certifications", index, "issueDate", e.target.value)} className={inputCls} />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Expiry date</label>
+                    <input type="date" value={item.expiryDate || ""} onChange={(e) => updateSection("certifications", index, "expiryDate", e.target.value)} className={inputCls} />
+                  </div>
+                </div>
+                <div>
+                  <label className={labelCls}>Description</label>
+                  <textarea rows={2} value={item.description || ""} onChange={(e) => updateSection("certifications", index, "description", e.target.value)} className={`${inputCls} resize-none`} />
+                </div>
+                <div>
+                  <label className={labelCls}>Attach certificate proof</label>
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <input type="file" accept=".pdf,.jpg,.jpeg,.png,image/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleUpload(f, "certifications", index, "attachmentUrl"); }} className="block w-full text-xs text-gray-500 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:bg-[#0072D1]/10 file:text-[#0072D1] file:font-semibold" />
+                    {item.attachmentName && <span className="text-xs text-gray-500">{item.attachmentName}</span>}
+                  </div>
+                </div>
+                <button type="button" onClick={() => removeItem("certifications", index)} className="text-xs text-red-600 font-semibold">Remove</button>
+              </div>
+            ))}
+            <button type="button" onClick={() => addItem("certifications")} className="inline-flex items-center gap-2 bg-[#0072D1]/10 text-[#0072D1] px-3 py-2 rounded-xl text-sm font-semibold"><Plus className="w-4 h-4" /> Add certification</button>
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-gray-200 p-4 bg-slate-50">
+          <div className="flex items-center gap-2 mb-4">
+            <Briefcase className="w-4 h-4 text-[#0072D1]" />
+            <h3 className="font-black text-gray-900 text-base">Experience</h3>
+          </div>
+          <div className="space-y-4">
+            {(profile.experience || []).map((item: any, index: number) => (
+              <div key={item.id || index} className="rounded-xl border border-gray-200 bg-white p-4 space-y-3">
+                <div className="grid md:grid-cols-2 gap-3">
+                  <div>
+                    <label className={labelCls}>Company / Workplace</label>
+                    <input value={item.company || ""} onChange={(e) => updateSection("experience", index, "company", e.target.value)} className={inputCls} />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Role / Position</label>
+                    <input value={item.role || ""} onChange={(e) => updateSection("experience", index, "role", e.target.value)} className={inputCls} />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Duration</label>
+                    <input value={item.duration || ""} onChange={(e) => updateSection("experience", index, "duration", e.target.value)} className={inputCls} placeholder="e.g. 2022 - 2024" />
+                  </div>
+                  <div className="flex items-center pt-6">
+                    <label className="flex items-center gap-2 text-xs font-semibold text-gray-600">
+                      <input type="checkbox" checked={Boolean(item.currentRole)} onChange={(e) => updateSection("experience", index, "currentRole", e.target.checked)} className="h-4 w-4 text-[#0072D1]" />
+                      Current role
+                    </label>
+                  </div>
+                </div>
+                <div>
+                  <label className={labelCls}>Description</label>
+                  <textarea rows={2} value={item.description || ""} onChange={(e) => updateSection("experience", index, "description", e.target.value)} className={`${inputCls} resize-none`} />
+                </div>
+                <button type="button" onClick={() => removeItem("experience", index)} className="text-xs text-red-600 font-semibold">Remove</button>
+              </div>
+            ))}
+            <button type="button" onClick={() => addItem("experience")} className="inline-flex items-center gap-2 bg-[#0072D1]/10 text-[#0072D1] px-3 py-2 rounded-xl text-sm font-semibold"><Plus className="w-4 h-4" /> Add experience</button>
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-gray-200 p-4 bg-slate-50">
+          <div className="flex items-center gap-2 mb-4">
+            <FolderOpen className="w-4 h-4 text-[#0072D1]" />
+            <h3 className="font-black text-gray-900 text-base">Completed Projects</h3>
+          </div>
+          <div className="space-y-4">
+            {(profile.projects || []).map((item: any, index: number) => (
+              <div key={item.id || index} className="rounded-xl border border-gray-200 bg-white p-4 space-y-3">
+                <div className="grid md:grid-cols-2 gap-3">
+                  <div>
+                    <label className={labelCls}>Project title</label>
+                    <input value={item.title || ""} onChange={(e) => updateSection("projects", index, "title", e.target.value)} className={inputCls} />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Client / Work type</label>
+                    <input value={item.client || ""} onChange={(e) => updateSection("projects", index, "client", e.target.value)} className={inputCls} />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Project date</label>
+                    <input type="date" value={item.projectDate || ""} onChange={(e) => updateSection("projects", index, "projectDate", e.target.value)} className={inputCls} />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Status</label>
+                    <select value={item.status || "completed"} onChange={(e) => updateSection("projects", index, "status", e.target.value)} className={inputCls}>
+                      <option value="completed">Completed</option>
+                      <option value="in_progress">In progress</option>
+                      <option value="showcase">Showcase</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className={labelCls}>Description</label>
+                  <textarea rows={2} value={item.description || ""} onChange={(e) => updateSection("projects", index, "description", e.target.value)} className={`${inputCls} resize-none`} />
+                </div>
+                <div>
+                  <label className={labelCls}>Technologies used</label>
+                  <input value={item.technologies || ""} onChange={(e) => updateSection("projects", index, "technologies", e.target.value)} className={inputCls} placeholder="e.g. PVC piping, tile work, plastering" />
+                </div>
+                <div className="grid md:grid-cols-2 gap-3">
+                  <div>
+                    <label className={labelCls}>Project URL</label>
+                    <input value={item.projectUrl || ""} onChange={(e) => updateSection("projects", index, "projectUrl", e.target.value)} className={inputCls} placeholder="https://" />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Cover image</label>
+                    <input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleUpload(f, "projects", index, "coverImage"); }} className="block w-full text-xs text-gray-500 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:bg-[#0072D1]/10 file:text-[#0072D1] file:font-semibold" />
+                  </div>
+                </div>
+                <button type="button" onClick={() => removeItem("projects", index)} className="text-xs text-red-600 font-semibold">Remove</button>
+              </div>
+            ))}
+            <button type="button" onClick={() => addItem("projects")} className="inline-flex items-center gap-2 bg-[#0072D1]/10 text-[#0072D1] px-3 py-2 rounded-xl text-sm font-semibold"><Plus className="w-4 h-4" /> Add project</button>
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-gray-200 p-4 bg-slate-50">
+          <div className="flex items-center gap-2 mb-4">
+            <Link2 className="w-4 h-4 text-[#0072D1]" />
+            <h3 className="font-black text-gray-900 text-base">Social Links</h3>
+          </div>
+          <div className="grid md:grid-cols-2 gap-3">
+            {socialOptions.map((social) => (
+              <div key={social.key}>
+                <label className={labelCls}>{social.label}</label>
+                <input
+                  value={profile.socialLinks?.[social.key] || ""}
+                  onChange={(e) => updateSocial(social.key, e.target.value)}
+                  className={inputCls}
+                  placeholder={social.label === "WhatsApp" ? "https://wa.me/" : "https://"}
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const getAddressParts = (userData: any) => {
+  const addressObj = userData && typeof userData.address === "object" && userData.address !== null ? userData.address : {};
+  const addressString = typeof userData?.address === "string" ? userData.address : "";
+
+  const postalCode = addressObj.postalCode || userData?.postalCode || "";
+  const street = addressObj.street || userData?.street || "";
+  const city = addressObj.city || userData?.city || "";
+  const division = addressObj.state || userData?.state || userData?.division || "";
+  const country = addressObj.country || userData?.country || "";
+
+  const fullAddress = addressString && !street && !city && !division && !country
+    ? addressString
+    : [postalCode, street, city, division, country].filter(Boolean).join(", ");
+
+  return {
+    postalCode,
+    street,
+    city,
+    division,
+    country,
+    fullAddress,
+  };
+};
+
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 const EditProfile: React.FC = () => {
@@ -725,18 +1117,36 @@ const EditProfile: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const [formData, setFormData] = useState({
+    uid: "",
+    firstName: "",
     displayName: "",
     lastName: "",
     email: "",
     phoneNumber: "",
     address: "",
+    street: "",
     country: "",
     city: "",
     division: "",
     postalCode: "",
     nic: "",
     bio: "",
-    availableServices: [] as string[]
+    availableServices: [] as string[],
+    education: [] as any[],
+    certifications: [] as any[],
+    experience: [] as any[],
+    projects: [] as any[],
+    socialLinks: {
+      linkedIn: "",
+      facebook: "",
+      instagram: "",
+      whatsapp: "",
+      website: "",
+      portfolio: "",
+      behance: "",
+      dribbble: "",
+      youtube: "",
+    }
   });
 
   // ─── Fetch user data on mount
@@ -751,39 +1161,46 @@ const EditProfile: React.FC = () => {
         const userData = await userService.getUser(currentUser.uid);
         console.log('[EditProfile] fetched userData:', userData);
         if (userData) {
-          // Extract address components with fallbacks
-          const addressObj = typeof userData.address === "object" ? userData.address : {};
-          const addressString = typeof userData.address === "string" ? userData.address : "";
-          
-          setFormData({
-            displayName: userData.displayName || "",
-            lastName:    (userData as any).lastName    || "",
-            email:       currentUser.email    || "",
+          const addressParts = getAddressParts(userData);
+          const firstNameFromUser = (userData as any).firstName || userData.displayName?.split(" ")[0] || "";
+          const lastNameFromUser = (userData as any).lastName || userData.displayName?.split(" ").slice(1).join(" ") || "";
+
+          const nextFormData = {
+            uid: currentUser.uid,
+            firstName: firstNameFromUser,
+            displayName: userData.displayName || firstNameFromUser,
+            lastName: lastNameFromUser,
+            email: currentUser.email || "",
             phoneNumber: userData.phoneNumber || "",
-            address:     addressString || "",
-            country:     (addressObj as any)?.country || (userData as any).country || "",
-            city:        (addressObj as any)?.city || (userData as any).city || "",
-            division:    (addressObj as any)?.division || (userData as any).division || "",
-            postalCode:  (addressObj as any)?.postalCode || (userData as any).postalCode || "",
-            nic:         userData.nic        || "",
-            bio:         userData.bio        || "",
+            address: addressParts.fullAddress || "",
+            street: addressParts.street || "",
+            country: addressParts.country || (userData as any).country || "",
+            city: addressParts.city || (userData as any).city || "",
+            division: addressParts.division || (userData as any).division || "",
+            postalCode: addressParts.postalCode || (userData as any).postalCode || "",
+            nic: userData.nic || "",
+            bio: userData.bio || "",
             availableServices: userData.availableServices || [],
-          });
-          
-          console.log('[EditProfile] formData set to:', {
-            displayName: userData.displayName || "",
-            lastName:    (userData as any).lastName    || "",
-            email:       currentUser.email    || "",
-            phoneNumber: userData.phoneNumber || "",
-            address:     addressString || "",
-            country:     (addressObj as any)?.country || (userData as any).country || "",
-            city:        (addressObj as any)?.city || (userData as any).city || "",
-            division:    (addressObj as any)?.division || (userData as any).division || "",
-            postalCode:  (addressObj as any)?.postalCode || (userData as any).postalCode || "",
-            nic:         userData.nic        || "",
-            bio:         userData.bio        || "",
-            availableServices: userData.availableServices || [],
-          });
+            education: Array.isArray(userData.education) ? userData.education : [],
+            certifications: Array.isArray(userData.certifications) ? userData.certifications : [],
+            experience: Array.isArray(userData.experience) ? userData.experience : [],
+            projects: Array.isArray(userData.projects) ? userData.projects : [],
+            socialLinks: {
+              linkedIn: userData?.socialLinks?.linkedIn || "",
+              facebook: userData?.socialLinks?.facebook || "",
+              instagram: userData?.socialLinks?.instagram || "",
+              whatsapp: userData?.socialLinks?.whatsapp || "",
+              website: userData?.socialLinks?.website || "",
+              portfolio: userData?.socialLinks?.portfolio || "",
+              behance: userData?.socialLinks?.behance || "",
+              dribbble: userData?.socialLinks?.dribbble || "",
+              youtube: userData?.socialLinks?.youtube || "",
+            },
+          };
+
+          setFormData(nextFormData);
+
+          console.log('[EditProfile] formData set to:', nextFormData);
         }
       } catch (err) {
         console.error("Error fetching user data:", err);
@@ -835,21 +1252,27 @@ const EditProfile: React.FC = () => {
       setSaving(true);
       setError(null);
 
+      const fullAddress = [formData.postalCode, formData.street, formData.city, formData.division, formData.country]
+        .filter(Boolean)
+        .join(", ");
+
       // Validation is handled inside userService.updatePersonalInfo — no need to repeat it here.
       // We write BOTH schema variants (displayName + firstName, nic + idNumber) so that
       // any page reading either field name (Account Setup vs Edit Profile convention) is correct.
       await userService.updatePersonalInfo(currentUser.uid, {
-        displayName:  formData.displayName,
-        firstName:    formData.displayName,   // keep Account Setup field in sync
+        displayName:  `${formData.firstName} ${formData.lastName}`.trim(),
+        firstName:    formData.firstName,
         lastName:     formData.lastName,
         phoneNumber:  formData.phoneNumber,
-        address:      formData.address,
+        address:      fullAddress || formData.address,
+        street:       formData.street,
+        state:        formData.division,
         country:      formData.country,
         city:         formData.city,
         division:     formData.division,
         postalCode:   formData.postalCode,
         nic:          formData.nic,
-        idNumber:     formData.nic,           // keep Account Setup field in sync
+        idNumber:     formData.nic,
         bio:          formData.bio,
       });
 
@@ -881,6 +1304,32 @@ const EditProfile: React.FC = () => {
     } catch (err) {
       console.error("Error saving service info:", err);
       setError(err instanceof Error ? err.message : "Failed to save service information");
+      setTimeout(() => setError(null), 5000);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveAdvancedProfile = async () => {
+    if (!currentUser?.uid) return;
+
+    try {
+      setSaving(true);
+      setError(null);
+
+      await userService.updateProfileSections(currentUser.uid, {
+        education: formData.education,
+        certifications: formData.certifications,
+        experience: formData.experience,
+        projects: formData.projects,
+        socialLinks: formData.socialLinks,
+      });
+
+      setSuccess("Trust profile information updated successfully!");
+      setTimeout(() => setSuccess(null), 3000);
+    } catch (err) {
+      console.error("Error saving advanced profile info:", err);
+      setError(err instanceof Error ? err.message : "Failed to save trust profile information");
       setTimeout(() => setError(null), 5000);
     } finally {
       setSaving(false);
@@ -1005,6 +1454,12 @@ const EditProfile: React.FC = () => {
             onToggleService={handleToggleService}
             onRemoveService={handleRemoveService}
             handleSaveService={handleSaveService}
+            saving={saving}
+          />
+          <AdvancedProfileSection
+            profile={formData}
+            onChange={setFormData}
+            onSave={handleSaveAdvancedProfile}
             saving={saving}
           />
         </div>

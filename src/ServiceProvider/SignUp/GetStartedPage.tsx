@@ -12,6 +12,20 @@ interface FormData {
   confirmPassword: string;
 }
 
+const ALLOWED_EMAIL_DOMAINS = ['gmail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'icloud.com'];
+const EMAIL_FORMAT_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+type EmailStatus =
+  | 'idle' | 'checking' | 'available' | 'invalid' | 'error'
+  | 'exists_provider' | 'exists_seeker' | 'exists_admin';
+
+// Returns an error message if the domain is not allowed, otherwise null
+const getEmailDomainError = (email: string): string | null => {
+  const domain = email.trim().toLowerCase().split('@')[1] || '';
+  const allowed = ALLOWED_EMAIL_DOMAINS.includes(domain) || domain.endsWith('.lk');
+  return allowed ? null : 'Only Gmail, Yahoo, Outlook, Hotmail, iCloud or .lk emails are allowed';
+};
+
 const GetStartedPage = () => {
   const navigate = useNavigate();
   const { updateServiceProviderData, serviceProviderData, checkExistingUserByEmail } = useSignup();
@@ -27,7 +41,6 @@ const GetStartedPage = () => {
   const [errors, setErrors] = useState<Partial<Record<keyof FormData, string>>>({});
   const [touched, setTouched] = useState<Partial<Record<keyof FormData, boolean>>>({})
   const [loading, setLoading] = useState(false);
-  const [emailCheckLoading, setEmailCheckLoading] = useState(false);
   const [emailExistsError, setEmailExistsError] = useState<string | null>(null);
   
   // Password visibility toggle states
@@ -35,91 +48,79 @@ const GetStartedPage = () => {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   
   // Real-time email validation states
-  const [realTimeEmailStatus, setRealTimeEmailStatus] = useState<'idle' | 'checking' | 'available' | 'exists_provider' | 'exists_seeker' | 'exists_admin'>('idle');
+  const [realTimeEmailStatus, setRealTimeEmailStatus] = useState<EmailStatus>('idle');
   const [realTimeEmailMessage, setRealTimeEmailMessage] = useState<string>('');
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestRequestRef = useRef(0); // ignores outdated responses
 
-  // Email format validation regex
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-  // Perform Firestore check for existing user
+  // Fetch from Firestore and check if the email is already used
   const performEmailCheck = useCallback(async (email: string) => {
-    // Only check if email format is valid
-    if (!emailRegex.test(email)) {
-      setRealTimeEmailStatus('idle');
-      setRealTimeEmailMessage('');
-      return;
-    }
-
+    const requestId = ++latestRequestRef.current;
     setRealTimeEmailStatus('checking');
-    
-    try {
-      const result: ExistingUserCheckResult = await checkExistingUserByEmail(email);
-      
-      if (result.exists) {
-        if (result.role === 'service_provider') {
-          setRealTimeEmailStatus('exists_provider');
-          setRealTimeEmailMessage('This email is already registered as a Provider.');
-        } else if (result.role === 'seeker') {
-          setRealTimeEmailStatus('exists_seeker');
-          setRealTimeEmailMessage('Seeker account found! You can continue to upgrade to a Provider.');
-        } else if (result.role === 'admin') {
-          setRealTimeEmailStatus('exists_admin');
-          setRealTimeEmailMessage('An admin account exists with this email. Please use a different email.');
-        }
-      } else {
-        setRealTimeEmailStatus('available');
-        setRealTimeEmailMessage('');
-      }
-    } catch (error) {
-      console.error('Real-time email check error:', error);
-      setRealTimeEmailStatus('idle');
+    setRealTimeEmailMessage('');
+
+    const result: ExistingUserCheckResult = await checkExistingUserByEmail(email);
+
+    // User kept typing while we were fetching - drop this result
+    if (requestId !== latestRequestRef.current) return;
+
+    if (result.error) {
+      setRealTimeEmailStatus('error');
+      setRealTimeEmailMessage("Couldn't verify this email right now. Please try again.");
+    } else if (result.exists && result.role === 'service_provider') {
+      setRealTimeEmailStatus('exists_provider');
+      setRealTimeEmailMessage('This email is already registered as a Provider.');
+    } else if (result.exists && result.role === 'seeker') {
+      setRealTimeEmailStatus('exists_seeker');
+      setRealTimeEmailMessage('Seeker account found! You can continue to upgrade to a Provider.');
+    } else if (result.exists && result.role === 'admin') {
+      setRealTimeEmailStatus('exists_admin');
+      setRealTimeEmailMessage('An admin account exists with this email. Please use a different email.');
+    } else {
+      setRealTimeEmailStatus('available');
       setRealTimeEmailMessage('');
     }
   }, [checkExistingUserByEmail]);
 
-  // Debounced email check - triggers 600ms after user stops typing
-  useEffect(() => {
-    // Clear any existing debounce timer
-    if (debounceTimerRef.current) {
-      clearTimeout(debounceTimerRef.current);
-    }
+  const scheduleEmailCheck = useCallback((email: string) => {
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    latestRequestRef.current++; // invalidate any in-flight check
 
-    const email = formData.email.trim();
+    const trimmedEmail = email.trim();
+    setRealTimeEmailStatus('idle');
+    setRealTimeEmailMessage('');
+    if (!trimmedEmail || !EMAIL_FORMAT_REGEX.test(trimmedEmail)) return;
 
-    // If email is empty, reset status
-    if (!email) {
-      setRealTimeEmailStatus('idle');
-      setRealTimeEmailMessage('');
-      return;
-    }
-
-    // Only validate if email format looks valid
-    if (!emailRegex.test(email)) {
-      setRealTimeEmailStatus('idle');
-      setRealTimeEmailMessage('');
-      return;
-    }
-
-    // Set debounce timer for 600ms
+    // Wait until the user stops typing for 600ms
     debounceTimerRef.current = setTimeout(() => {
-      performEmailCheck(email);
-    }, 600);
-
-    // Cleanup function
-    return () => {
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
+      const domainError = getEmailDomainError(trimmedEmail);
+      if (domainError) {
+        setRealTimeEmailStatus('invalid');
+        setRealTimeEmailMessage(domainError);
+        return;
       }
+      void performEmailCheck(trimmedEmail);
+    }, 600);
+  }, [performEmailCheck]);
+
+  useEffect(() => {
+    return () => {
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     };
-  }, [formData.email, performEmailCheck]);
+  }, []);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
-    setFormData({ ...formData, [name as keyof FormData]: value });
+    const nextValue = value;
+    setFormData((previous) => ({ ...previous, [name as keyof FormData]: nextValue }));
+
+    if (name === 'email') {
+      scheduleEmailCheck(nextValue);
+    }
+
     // Clear error when user starts typing
     if (errors[name as keyof FormData]) {
-      setErrors({ ...errors, [name as keyof FormData]: "" });
+      setErrors((previous) => ({ ...previous, [name as keyof FormData]: "" }));
     }
   };
 
@@ -128,15 +129,12 @@ const GetStartedPage = () => {
     
     // Also trigger immediate check on blur if it's the email field
     if (e.target.name === 'email') {
-      const email = e.target.value.trim();
-      if (email && emailRegex.test(email)) {
-        performEmailCheck(email);
-      }
+      scheduleEmailCheck(e.target.value);
     }
   };
 
   const validate = () => {
-    let newErrors: Partial<Record<keyof FormData, string>> = {};
+    const newErrors: Partial<Record<keyof FormData, string>> = {};
 
     if (!formData.firstName.trim()) newErrors.firstName = "Required";
     if (!formData.lastName.trim()) newErrors.lastName = "Required";
@@ -144,8 +142,11 @@ const GetStartedPage = () => {
     if (!formData.email) {
       newErrors.email = "Email is required";
     }
-    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
+    else if (!EMAIL_FORMAT_REGEX.test(formData.email)) {
       newErrors.email = "Invalid email address";
+    }
+    else if (getEmailDomainError(formData.email)) {
+      newErrors.email = getEmailDomainError(formData.email) as string;
     }
 
     if (!formData.password) {
@@ -177,34 +178,36 @@ const GetStartedPage = () => {
 
     if (Object.keys(validationErrors).length === 0) {
       // Check if blocked by real-time validation
-      if (realTimeEmailStatus === 'exists_provider' || realTimeEmailStatus === 'exists_admin') {
+      if (realTimeEmailStatus === 'exists_provider' || realTimeEmailStatus === 'exists_admin' || realTimeEmailStatus === 'invalid') {
         setEmailExistsError(realTimeEmailMessage);
         return;
       }
 
       setLoading(true);
-      setEmailCheckLoading(true);
-      
+
       // Final check if email already exists as a provider account
       checkExistingUserByEmail(formData.email)
         .then((result) => {
+          if (result.error) {
+            setEmailExistsError('Failed to verify email. Please try again.');
+            setLoading(false);
+            return;
+          }
           if (result.exists) {
             if (result.role === 'service_provider') {
               // Block: Provider account already exists
               setEmailExistsError('A provider account already exists with this email.');
               setLoading(false);
-              setEmailCheckLoading(false);
               return;
             } else if (result.role === 'admin') {
               // Block: Admin account already exists
               setEmailExistsError('An admin account already exists with this email. Please use a different email.');
               setLoading(false);
-              setEmailCheckLoading(false);
               return;
             }
             // If seeker, allow to proceed (upgrade will happen later)
           }
-          
+
           // Save data to context and navigate to next step
           updateServiceProviderData({
             firstName: formData.firstName,
@@ -213,18 +216,15 @@ const GetStartedPage = () => {
             password: formData.password,
             confirmPassword: formData.confirmPassword
           });
-          
+
           // Navigate to next step
           navigate('/signup/setup-account');
-          
           setLoading(false);
-          setEmailCheckLoading(false);
         })
         .catch((error) => {
           console.error('Error checking email:', error);
           setEmailExistsError('Failed to verify email. Please try again.');
           setLoading(false);
-          setEmailCheckLoading(false);
         });
     }
   };
@@ -243,6 +243,7 @@ const GetStartedPage = () => {
   const isSubmitDisabled = loading || 
     realTimeEmailStatus === 'exists_provider' || 
     realTimeEmailStatus === 'exists_admin' || 
+    realTimeEmailStatus === 'invalid' || 
     realTimeEmailStatus === 'checking';
 
   return (
@@ -309,9 +310,8 @@ const GetStartedPage = () => {
                    value={formData.email}
                    onChange={handleChange}
                    onBlur={handleBlur}
-                   disabled={realTimeEmailStatus === 'checking'}
                    className={`${getInputClass("email")} pl-12 ${
-                     realTimeEmailStatus === 'exists_provider' || realTimeEmailStatus === 'exists_admin'
+                     realTimeEmailStatus === 'exists_provider' || realTimeEmailStatus === 'exists_admin' || realTimeEmailStatus === 'invalid'
                        ? 'border-red-500 focus:border-red-500' 
                        : realTimeEmailStatus === 'exists_seeker'
                        ? 'border-blue-500 focus:border-blue-500'
@@ -359,6 +359,12 @@ const GetStartedPage = () => {
                  <div className="flex items-center gap-1 mt-2 p-2 bg-blue-50 border border-blue-200 rounded-lg">
                    <Info className="w-4 h-4 text-blue-500 flex-shrink-0" />
                    <p className="text-blue-600 text-xs font-medium">{realTimeEmailMessage}</p>
+                 </div>
+               )}
+               {(realTimeEmailStatus === 'invalid' || realTimeEmailStatus === 'error') && (
+                 <div className="flex items-center gap-1 mt-2 p-2 bg-red-50 border border-red-200 rounded-lg">
+                   <AlertCircle className="w-4 h-4 text-red-500 flex-shrink-0" />
+                   <p className="text-red-600 text-xs font-medium">{realTimeEmailMessage}</p>
                  </div>
                )}
                {/* Legacy error message (for submit-time validation) */}

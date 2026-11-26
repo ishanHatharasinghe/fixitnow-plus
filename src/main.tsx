@@ -4,24 +4,6 @@ import { BrowserRouter } from "react-router-dom";
 import "./index.css";
 import App from "./App.tsx";
 
-// Initialize custom scrollbar functionality
-function initScrollbar() {
-  const html = document.documentElement;
-  let scrollTimeout: ReturnType<typeof setTimeout>;
-
-  window.addEventListener("scroll", () => {
-    html.classList.add("scrolling");
-    clearTimeout(scrollTimeout);
-    
-    scrollTimeout = setTimeout(() => {
-      html.classList.remove("scrolling");
-    }, 2000); // Hide scrollbar 2 seconds after scrolling stops
-  });
-}
-
-// Initialize on mount
-initScrollbar();
-
 function Root() {
   return (
     <BrowserRouter>
@@ -36,18 +18,30 @@ createRoot(document.getElementById("root")!).render(
   </StrictMode>
 );
 
-// Hide initial preloader once React has mounted
-// Using requestAnimationFrame to ensure this runs after render
-requestAnimationFrame(() => {
+async function hideInitialPreloader() {
   const initialPreloader = document.getElementById('initial-preloader');
-  if (initialPreloader) {
-    // Add a small delay to ensure smooth transition
-    setTimeout(() => {
-      initialPreloader.classList.add('hidden');
-      // Remove from DOM after transition completes
-      setTimeout(() => {
-        initialPreloader.remove();
-      }, 300);
-    }, 100);
+  if (!initialPreloader) return;
+
+  try {
+    if ('fonts' in document && typeof document.fonts?.load === 'function') {
+      await Promise.race([
+        document.fonts.load('1em "Rostex"'),
+        new Promise((resolve) => window.setTimeout(resolve, 1200)),
+      ]);
+    } else {
+      await new Promise((resolve) => window.setTimeout(resolve, 800));
+    }
+  } catch (error) {
+    console.warn('Font wait skipped for preloader:', error);
   }
+
+  initialPreloader.classList.add('hidden');
+  window.setTimeout(() => {
+    initialPreloader.remove();
+  }, 300);
+}
+
+// Hide initial preloader once React has mounted, but only after the custom font is ready.
+requestAnimationFrame(() => {
+  void hideInitialPreloader();
 });

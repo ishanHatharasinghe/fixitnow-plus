@@ -48,7 +48,7 @@ const BookingsPage: React.FC = () => {
 
     const subs: Array<() => void> = [];
 
-    if (isSeeker || isAdmin) {
+    if (isSeeker || isAdmin || isProvider) {
       const u = bookingService.subscribeToCustomerBookings(currentUser.uid, async (bookings) => {
         setMyBookings(bookings);
         await loadProviderNames(bookings.map(b => b.providerId));
@@ -242,14 +242,14 @@ const BookingsPage: React.FC = () => {
   };
 
   const myTitle = useMemo(() => {
-    if (isProvider || isAdmin) return "My Bookings (as customer)";
-    return "My Bookings";
+    if (isProvider || isAdmin) return "My Appointments (as customer)";
+    return "My Appointments";
   }, [isProvider, isAdmin]);
 
   if (!currentUser) {
     return (
       <div className="p-6 text-center">
-        <h2 className="text-lg font-bold">Please sign in to view bookings.</h2>
+        <h2 className="text-lg font-bold">Please sign in to view appointments.</h2>
       </div>
     );
   }
@@ -268,7 +268,7 @@ const BookingsPage: React.FC = () => {
         <div className="flex justify-between items-start gap-2">
           <div>
             <p className="text-sm font-semibold text-gray-700">{roleContext === "customer" ? "Provider" : "Customer"}: {displayName}</p>
-            <p className="text-xs text-gray-500">Booking ID: {booking.id}</p>
+            <p className="text-xs text-gray-500">Appointment ID: {booking.id}</p>
           </div>
           <span className={`text-[11px] font-bold px-2 py-1 rounded-full ${
             booking.status === "pending" ? "bg-yellow-100 text-yellow-700" :
@@ -332,11 +332,7 @@ const BookingsPage: React.FC = () => {
           <button
             onClick={() => {
               const targetId = roleContext === "customer" ? booking.providerId : booking.customerId;
-              const displayName = roleContext === "customer"
-                ? providerNames[booking.providerId]
-                : customerNames[booking.customerId];
-              const profileSlug = displayName ? slugify(displayName) : targetId;
-              navigate(`/public-profile/${profileSlug}`);
+              navigate(`/public-profile/${targetId}`);
             }}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0072D1] text-white text-xs font-semibold hover:bg-[#005baa] transition-colors"
           >
@@ -375,22 +371,21 @@ const BookingsPage: React.FC = () => {
     <div className="min-h-screen bg-gray-50 p-4 md:p-8">
       <div className="max-w-6xl mx-auto">
         <h1 className="font-rostex text-3xl md:text-[50px] uppercase tracking-wide leading-tight mb-8 text-center">
-          <span className="text-[#0072D1]">Booking </span>
-          <span className="text-[#FF5A00]">Management</span>
+          <span className="text-[#0072D1]">Appointment</span>
         </h1>
 
         {error && <div className="bg-red-100 text-red-700 mb-4 p-3 rounded-lg">{error}</div>}
 
         {loading ? (
-          <div className="text-center text-gray-500">Loading bookings...</div>
+          <div className="text-center text-gray-500">Loading Appointments...</div>
         ) : (
           <div className="space-y-6">
             {/* My Bookings - Only for seekers */}
-            {(isSeeker || isAdmin) && !isProvider && (
+            {(isSeeker || isAdmin || isProvider)  && (
               <section>
-                <h2 className="font-rostex text-xl md:text-2xl uppercase tracking-wide text-[#0072D1] mb-4">My Bookings</h2>
+                <h2 className="font-rostex text-xl md:text-2xl uppercase tracking-wide text-[#0072D1] mb-4">My Appointments</h2>
                 {myBookings.length === 0 ? (
-                  <p className="text-sm text-gray-500">No bookings yet.</p>
+                  <p className="text-sm text-gray-500">No Appointments yet.</p>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     {myBookings.map((booking) => renderBookingCard(booking, "customer"))}
@@ -402,9 +397,9 @@ const BookingsPage: React.FC = () => {
             {/* Incoming Bookings - Only for service providers */}
             {isProvider && (
               <section>
-                <h2 className="font-rostex text-xl md:text-2xl uppercase tracking-wide text-[#FF5A00] mb-4">Incoming Bookings</h2>
+                <h2 className="font-rostex text-xl md:text-2xl uppercase tracking-wide text-[#FF5A00] mb-4">Incoming Appointments</h2>
                 {incomingBookings.length === 0 ? (
-                  <p className="text-sm text-gray-500">No incoming bookings yet.</p>
+                  <p className="text-sm text-gray-500">No incoming appointments yet.</p>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     {incomingBookings.map((booking) => renderBookingCard(booking, "provider"))}
@@ -415,7 +410,7 @@ const BookingsPage: React.FC = () => {
 
             {/* Booking Calendar */}
             <section>
-              <h2 className="font-rostex text-xl md:text-2xl uppercase tracking-wide text-[#0072D1] mb-4">Booking Calendar</h2>
+              <h2 className="font-rostex text-xl md:text-2xl uppercase tracking-wide text-[#0072D1] mb-4">Appointment Calendar</h2>
               <BookingCalendar bookings={isProvider ? incomingBookings : myBookings} />
             </section>
           </div>
