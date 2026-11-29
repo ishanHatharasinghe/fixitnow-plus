@@ -107,13 +107,15 @@ export const postService = {
 
   subscribeToPostsByServiceProvider(
     serviceProviderId: string,
-    callback: (posts: Post[]) => void
+    callback: (posts: Post[]) => void,
+    onError?: (error: Error) => void
   ): Unsubscribe {
     return this.subscribeToPosts(
       `posts:provider:${serviceProviderId}`,
       `serviceProviderId=eq.${serviceProviderId}`,
       (posts) => posts.filter((post) => post.serviceProviderId === serviceProviderId),
-      callback
+      callback,
+      onError
     );
   },
 
@@ -219,7 +221,9 @@ export const postService = {
         if (active) onError?.(error);
       });
     }).subscribe((status, error) => {
-      if (status === "CHANNEL_ERROR" && error) onError?.(error);
+      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+        onError?.(error ?? new Error(`Posts subscription ${status.toLowerCase()}`));
+      }
     });
 
     void this.getAllPosts().then((posts) => {

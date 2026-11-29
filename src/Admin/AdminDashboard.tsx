@@ -36,6 +36,7 @@ import { notificationService } from "../services/notificationService";
 import AdminBookingsOverview from "./AdminBookingsOverview";
 import { slugify } from "../services/searchService";
 import { adminService } from "../services/adminService";
+import ImagePreviewModal from "../Components/ImagePreviewModal";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -1738,6 +1739,7 @@ const ProviderDetailModal = ({
   const [idImagesLoading, setIdImagesLoading] = useState(false);
   const [idImagesError, setIdImagesError] = useState<string | null>(null);
   const [idImagesReviewed, setIdImagesReviewed] = useState(false);
+  const [previewImageIndex, setPreviewImageIndex] = useState<number | null>(null);
 
   const verification = provider.verification_status || "pending";
   const joinDate     = toDateSafe(provider.createdAt).toLocaleDateString();
@@ -1750,6 +1752,7 @@ const ProviderDetailModal = ({
   const projectList = Array.isArray((provider as any).projects) ? (provider as any).projects : [];
   const socialLinks = (provider as any).socialLinks || {};
   const hasBothIdImages = Boolean(idImageUrls.front && idImageUrls.back);
+  const idPreviewImages = [idImageUrls.front, idImageUrls.back].filter((url) => Boolean(url));
 
   useEffect(() => {
     let active = true;
@@ -1875,9 +1878,14 @@ const ProviderDetailModal = ({
                       <div key={label}>
                         <p className="mb-1 text-xs font-semibold text-gray-500">ID {label}</p>
                         {url ? (
-                          <a href={url} target="_blank" rel="noreferrer">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewImageIndex(idPreviewImages.indexOf(url))}
+                            aria-label={`View provider ID ${label} image`}
+                            className="block w-full cursor-zoom-in"
+                          >
                             <img src={url} alt={`Provider ID ${label}`} className="h-36 w-full rounded-xl border border-gray-200 object-contain bg-gray-100" />
-                          </a>
+                          </button>
                         ) : (
                           <div className="flex h-36 items-center justify-center rounded-xl border border-dashed border-gray-300 bg-gray-50 text-xs text-gray-400">
                             Not uploaded
@@ -2016,6 +2024,13 @@ const ProviderDetailModal = ({
         onConfirm={handleRejectConfirm}
         loading={actionLoading}
       />
+      <ImagePreviewModal
+        key={previewImageIndex ?? "closed"}
+        images={idPreviewImages}
+        selectedIndex={previewImageIndex}
+        alt="Provider ID image"
+        onClose={() => setPreviewImageIndex(null)}
+      />
     </>
   );
 };
@@ -2027,6 +2042,7 @@ const PostDetailModal = ({
   onClose: () => void; onApprove: () => void; onDecline: () => void; viewOnly?: boolean;
 }) => {
   const [imgIdx, setImgIdx] = useState(0);
+  const [previewImageIndex, setPreviewImageIndex] = useState<number | null>(null);
   const [actionDone, setActionDone] = useState<"approved" | "declined" | null>(null);
   const p = postData;
 
@@ -2053,6 +2069,7 @@ const PostDetailModal = ({
   ];
 
   return (
+    <>
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 md:p-6">
       <div className="absolute inset-0 bg-black/55 backdrop-blur-sm" onClick={onClose} />
       <div className="relative z-10 w-full max-w-4xl bg-white rounded-2xl shadow-2xl border-2 border-[#0072D1]/25 flex flex-col max-h-[92vh] overflow-hidden">
@@ -2079,7 +2096,12 @@ const PostDetailModal = ({
           <div className="flex flex-col md:flex-row gap-6 md:gap-8">
             <div className="w-full md:w-[52%] flex-shrink-0">
               <div className="relative rounded-2xl overflow-hidden bg-gray-100 mb-5">
-                <img src={p.images && p.images.length > 0 ? p.images[imgIdx] : "https://via.placeholder.com/400x300?text=No+Image"} alt={p.title} className="w-full h-48 md:h-64 object-cover" />
+                <img
+                  src={p.images && p.images.length > 0 ? p.images[imgIdx] : "https://via.placeholder.com/400x300?text=No+Image"}
+                  alt={p.title}
+                  onClick={() => p.images?.[imgIdx] && setPreviewImageIndex(imgIdx)}
+                  className="w-full h-48 cursor-zoom-in object-cover md:h-64"
+                />
                 <div className="absolute bottom-3 left-0 right-0 flex justify-center gap-2">
                   {(p.images || []).map((_: any, i: number) => (
                     <button key={i} onClick={() => setImgIdx(i)} className={`rounded-full transition-all duration-200 ${i === imgIdx ? "bg-[#0072D1] w-5 h-2.5" : "bg-gray-400/70 w-2.5 h-2.5 hover:bg-gray-500"}`} />
@@ -2142,6 +2164,14 @@ const PostDetailModal = ({
         </div>
       </div>
     </div>
+    <ImagePreviewModal
+      key={previewImageIndex ?? "closed"}
+      images={(p.images || []).filter(Boolean)}
+      selectedIndex={previewImageIndex}
+      alt={p.title || "Post image"}
+      onClose={() => setPreviewImageIndex(null)}
+    />
+    </>
   );
 };
 

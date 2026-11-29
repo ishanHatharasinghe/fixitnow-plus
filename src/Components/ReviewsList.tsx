@@ -27,6 +27,8 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
   const [reviews, setReviews] = useState<Review[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadVersion, setReloadVersion] = useState(0);
   
   // Sorting and pagination
   const [sortOption, setSortOption] = useState<SortOption>('newest');
@@ -58,15 +60,25 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
 
     setLoading(true);
     setError(null);
+    setLoadError(null);
 
-    const unsubscribe = reviewService.subscribeToReviewsByServiceProvider(serviceProviderId, (serviceProviderReviews) => {
-      setReviews(serviceProviderReviews);
-      setCurrentPage(1);
-      setLoading(false);
-    });
+    const unsubscribe = reviewService.subscribeToReviewsByServiceProvider(
+      serviceProviderId,
+      (serviceProviderReviews) => {
+        setReviews(serviceProviderReviews);
+        setCurrentPage(1);
+        setLoadError(null);
+        setLoading(false);
+      },
+      (err) => {
+        console.error('Error loading provider reviews:', err);
+        setLoadError('Failed to load reviews. Please try again.');
+        setLoading(false);
+      }
+    );
 
     return () => unsubscribe();
-  }, [serviceProviderId]);
+  }, [serviceProviderId, reloadVersion]);
 
   useEffect(() => {
     const distribution: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
@@ -277,6 +289,17 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
       )}
 
       {/* Error Message */}
+      {loadError && (
+        <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-center justify-between gap-4">
+          <p className="text-red-700 text-sm">{loadError}</p>
+          <button
+            onClick={() => setReloadVersion((version) => version + 1)}
+            className="text-red-700 text-sm font-semibold underline"
+          >
+            Retry
+          </button>
+        </div>
+      )}
       {error && (
         <div className="bg-red-50 border border-red-200 rounded-lg p-4">
           <p className="text-red-700 text-sm">{error}</p>

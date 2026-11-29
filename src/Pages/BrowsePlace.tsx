@@ -19,6 +19,7 @@ import SampleImg from "../assets/AboutSection/img1.webp";
 import { postService, type Post } from "../services/postService";
 import { supabase } from "../lib/supabase";
 import ReviewModal from "../Components/ReviewModal";
+import ImagePreviewModal from "../Components/ImagePreviewModal";
 
 // ─── Data ────────────────────────────────────────────────────────────────────
 
@@ -105,6 +106,7 @@ const FullDetailsModal = ({
   onLoginClick: () => void;
 }) => {
   const [activeImg, setActiveImg] = useState(0);
+  const [previewImageIndex, setPreviewImageIndex] = useState<number | null>(null);
 
   useEffect(() => {
     document.body.style.overflow = "hidden";
@@ -142,6 +144,7 @@ const FullDetailsModal = ({
   const images = card.images && card.images.length > 0 ? card.images : [SampleImg];
 
   return (
+    <>
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 md:p-6">
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
 
@@ -193,10 +196,11 @@ const FullDetailsModal = ({
               <img
                 src={images[activeImg]}
                 alt={card.title}
-                className="w-full h-full object-cover opacity-95 transition-opacity duration-300"
+                onClick={() => setPreviewImageIndex(activeImg)}
+                className="w-full h-full cursor-zoom-in object-cover opacity-95 transition-opacity duration-300"
               />
               {/* Gradient overlay */}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent" />
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/50 to-transparent" />
 
               {/* Dot nav */}
               {images.length > 1 && (
@@ -378,6 +382,14 @@ const FullDetailsModal = ({
         </div>
       </div>
     </div>
+    <ImagePreviewModal
+      key={previewImageIndex ?? "closed"}
+      images={images}
+      selectedIndex={previewImageIndex}
+      alt={card.title || "Post image"}
+      onClose={() => setPreviewImageIndex(null)}
+    />
+    </>
   );
 };
 

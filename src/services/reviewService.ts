@@ -155,13 +155,20 @@ export const reviewService = {
 
   subscribeToReviewsByServiceProvider(
     serviceProviderId: string,
-    callback: (reviews: Review[]) => void
+    callback: (reviews: Review[]) => void,
+    onError?: (error: Error) => void
   ): Unsubscribe {
     let active = true;
+    const reportError = (error: unknown) => {
+      if (!active) return;
+      const normalizedError = error instanceof Error ? error : new Error(String(error));
+      if (onError) onError(normalizedError);
+      else console.error("Failed to load provider reviews:", normalizedError);
+    };
     const refresh = () => {
       void fetchProviderReviews(serviceProviderId).then((reviews) => {
         if (active) callback(reviews);
-      }).catch((error: unknown) => console.error("Failed to load provider reviews:", error));
+      }).catch(reportError);
     };
     const channel = supabase.channel(`reviews:provider:${serviceProviderId}:${crypto.randomUUID()}`)
       .on("postgres_changes", {
@@ -171,7 +178,9 @@ export const reviewService = {
         filter: `serviceProviderId=eq.${serviceProviderId}`,
       }, refresh)
       .subscribe((status, error) => {
-        if (status === "CHANNEL_ERROR") console.error("Review subscription failed:", error);
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          reportError(error ?? new Error(`Reviews subscription ${status.toLowerCase()}`));
+        }
       });
     refresh();
     return () => {

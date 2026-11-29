@@ -9,6 +9,7 @@ import ReviewsList from "../Components/ReviewsList";
 import { bookingService } from "../services/bookingService";
 import { notificationService } from "../services/notificationService";
 import BookingCalendar from "../Components/BookingCalendar";
+import ImagePreviewModal from "../Components/ImagePreviewModal";
 import {
   MapPin,
   Phone,
@@ -182,6 +183,7 @@ const FullDetailsModal = ({
   onClose: () => void;
 }) => {
   const [activeImg, setActiveImg] = useState(0);
+  const [previewImageIndex, setPreviewImageIndex] = useState<number | null>(null);
 
   useEffect(() => {
     document.body.style.overflow = "hidden";
@@ -249,6 +251,7 @@ const FullDetailsModal = ({
   ];
 
   return (
+    <>
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 md:p-8">
       <div
         className="absolute inset-0 bg-black/50 backdrop-blur-sm"
@@ -280,7 +283,8 @@ const FullDetailsModal = ({
                     <img
                       src={card.images[activeImg]}
                       alt={card.title}
-                      className="w-full h-56 md:h-[360px] object-cover"
+                      onClick={() => setPreviewImageIndex(activeImg)}
+                      className="w-full h-56 cursor-zoom-in object-cover md:h-[360px]"
                     />
                     {card.images.length > 1 && (
                       <div className="absolute bottom-3 left-0 right-0 flex justify-center gap-2">
@@ -346,6 +350,14 @@ const FullDetailsModal = ({
         </div>
       </div>
     </div>
+    <ImagePreviewModal
+      key={previewImageIndex ?? "closed"}
+      images={card.images.filter(Boolean)}
+      selectedIndex={previewImageIndex}
+      alt={card.title || "Post image"}
+      onClose={() => setPreviewImageIndex(null)}
+    />
+    </>
   );
 };
 
@@ -1314,6 +1326,8 @@ const PublicProfile: React.FC = () => {
     setLoadingProvider(true);
     setProviderError(null);
     setProviderData(null);
+    setProfileImageSrc("");
+    setCoverSrc(COVER_IMG);
 
     const unsubscribe = userService.getUserStream(
       serviceProviderId,
@@ -1350,10 +1364,19 @@ const PublicProfile: React.FC = () => {
     setLoadingPosts(true);
     setPostsError(null);
 
-    const unsubscribe = postService.subscribeToPostsByServiceProvider(serviceProviderId, (posts) => {
-      setProviderPosts(posts.filter((post) => post.status === "approved"));
-      setLoadingPosts(false);
-    });
+    const unsubscribe = postService.subscribeToPostsByServiceProvider(
+      serviceProviderId,
+      (posts) => {
+        setProviderPosts(posts.filter((post) => post.status === "approved"));
+        setPostsError(null);
+        setLoadingPosts(false);
+      },
+      (err) => {
+        console.error("[PublicProfile] Posts listener error:", err);
+        setPostsError("Failed to load posts. Please try again.");
+        setLoadingPosts(false);
+      }
+    );
 
     return () => unsubscribe();
   }, [serviceProviderId]);
@@ -1369,16 +1392,23 @@ const PublicProfile: React.FC = () => {
     }
 
     setLoadingReviews(true);
-    const unsubscribe = reviewService.subscribeToReviewsByServiceProvider(serviceProviderId, (data) => {
-      setReviews(data);
-      const avg =
-        data.length
-          ? data.reduce((sum: number, r: any) => sum + (r.rating || 0), 0) /
-            data.length
-          : 0;
-      setAverageRating(avg);
-      setLoadingReviews(false);
-    });
+    const unsubscribe = reviewService.subscribeToReviewsByServiceProvider(
+      serviceProviderId,
+      (data) => {
+        setReviews(data);
+        const avg =
+          data.length
+            ? data.reduce((sum: number, r: any) => sum + (r.rating || 0), 0) /
+              data.length
+            : 0;
+        setAverageRating(avg);
+        setLoadingReviews(false);
+      },
+      (err) => {
+        console.error("[PublicProfile] Reviews listener error:", err);
+        setLoadingReviews(false);
+      }
+    );
 
     return () => unsubscribe();
   }, [serviceProviderId]);
