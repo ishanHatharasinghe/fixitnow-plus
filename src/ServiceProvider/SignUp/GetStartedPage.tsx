@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { Mail, Lock, Eye, EyeOff, AlertCircle, CheckCircle, Info } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useSignup, type ExistingUserCheckResult } from "../../contexts/SignupContext";
+import { normalizeEmail, validateEmail } from "../../utils/emailValidation";
 import Img from "../../assets/Backgrounds/Signupscreens.jpg";
 
 interface FormData {
@@ -12,19 +13,9 @@ interface FormData {
   confirmPassword: string;
 }
 
-const ALLOWED_EMAIL_DOMAINS = ['gmail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'icloud.com'];
-const EMAIL_FORMAT_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 type EmailStatus =
   | 'idle' | 'checking' | 'available' | 'invalid' | 'error'
   | 'exists_provider' | 'exists_seeker' | 'exists_admin';
-
-// Returns an error message if the domain is not allowed, otherwise null
-const getEmailDomainError = (email: string): string | null => {
-  const domain = email.trim().toLowerCase().split('@')[1] || '';
-  const allowed = ALLOWED_EMAIL_DOMAINS.includes(domain) || domain.endsWith('.lk');
-  return allowed ? null : 'Only Gmail, Yahoo, Outlook, Hotmail, iCloud or .lk emails are allowed';
-};
 
 const GetStartedPage = () => {
   const navigate = useNavigate();
@@ -53,7 +44,7 @@ const GetStartedPage = () => {
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestRequestRef = useRef(0); // ignores outdated responses
 
-  // Fetch from Firestore and check if the email is already used
+  // Check whether the signed-in Supabase account matches this email
   const performEmailCheck = useCallback(async (email: string) => {
     const requestId = ++latestRequestRef.current;
     setRealTimeEmailStatus('checking');
@@ -67,12 +58,15 @@ const GetStartedPage = () => {
     if (result.error) {
       setRealTimeEmailStatus('error');
       setRealTimeEmailMessage("Couldn't verify this email right now. Please try again.");
+    } else if (!result.checked) {
+      setRealTimeEmailStatus('idle');
+      setRealTimeEmailMessage('');
     } else if (result.exists && result.role === 'service_provider') {
       setRealTimeEmailStatus('exists_provider');
       setRealTimeEmailMessage('This email is already registered as a Provider.');
     } else if (result.exists && result.role === 'seeker') {
       setRealTimeEmailStatus('exists_seeker');
-      setRealTimeEmailMessage('Seeker account found! You can continue to upgrade to a Provider.');
+      setRealTimeEmailMessage('This email belongs to your existing Seeker account. You can continue and upgrade it to a Service Provider account.');
     } else if (result.exists && result.role === 'admin') {
       setRealTimeEmailStatus('exists_admin');
       setRealTimeEmailMessage('An admin account exists with this email. Please use a different email.');
@@ -86,19 +80,20 @@ const GetStartedPage = () => {
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     latestRequestRef.current++; // invalidate any in-flight check
 
-    const trimmedEmail = email.trim();
+    const trimmedEmail = normalizeEmail(email);
     setRealTimeEmailStatus('idle');
     setRealTimeEmailMessage('');
-    if (!trimmedEmail || !EMAIL_FORMAT_REGEX.test(trimmedEmail)) return;
+    if (!trimmedEmail) return;
+
+    const validation = validateEmail(trimmedEmail);
+    if (!validation.valid) {
+      setRealTimeEmailStatus('invalid');
+      setRealTimeEmailMessage(validation.message);
+      return;
+    }
 
     // Wait until the user stops typing for 600ms
     debounceTimerRef.current = setTimeout(() => {
-      const domainError = getEmailDomainError(trimmedEmail);
-      if (domainError) {
-        setRealTimeEmailStatus('invalid');
-        setRealTimeEmailMessage(domainError);
-        return;
-      }
       void performEmailCheck(trimmedEmail);
     }, 600);
   }, [performEmailCheck]);
@@ -142,13 +137,12 @@ const GetStartedPage = () => {
     if (!formData.email) {
       newErrors.email = "Email is required";
     }
-    else if (!EMAIL_FORMAT_REGEX.test(formData.email)) {
-      newErrors.email = "Invalid email address";
+    else {
+      const emailValidation = validateEmail(formData.email);
+      if (!emailValidation.valid) {
+        newErrors.email = emailValidation.message;
+      }
     }
-    else if (getEmailDomainError(formData.email)) {
-      newErrors.email = getEmailDomainError(formData.email) as string;
-    }
-
     if (!formData.password) {
       newErrors.password = "Password is required";
     }
@@ -178,7 +172,11 @@ const GetStartedPage = () => {
 
     if (Object.keys(validationErrors).length === 0) {
       // Check if blocked by real-time validation
-      if (realTimeEmailStatus === 'exists_provider' || realTimeEmailStatus === 'exists_admin' || realTimeEmailStatus === 'invalid') {
+      if (realTimeEmailStatus === 'invalid') {
+        setEmailExistsError(realTimeEmailMessage);
+        return;
+      }
+      if (realTimeEmailStatus === 'exists_provider' || realTimeEmailStatus === 'exists_admin') {
         setEmailExistsError(realTimeEmailMessage);
         return;
       }
@@ -193,7 +191,7 @@ const GetStartedPage = () => {
             setLoading(false);
             return;
           }
-          if (result.exists) {
+          if (result.checked && result.exists) {
             if (result.role === 'service_provider') {
               // Block: Provider account already exists
               setEmailExistsError('A provider account already exists with this email.');
@@ -212,7 +210,7 @@ const GetStartedPage = () => {
           updateServiceProviderData({
             firstName: formData.firstName,
             lastName: formData.lastName,
-            email: formData.email,
+            email: normalizeEmail(formData.email),
             password: formData.password,
             confirmPassword: formData.confirmPassword
           });
@@ -241,9 +239,9 @@ const GetStartedPage = () => {
 
   // Check if submit button should be disabled
   const isSubmitDisabled = loading || 
+    realTimeEmailStatus === 'invalid' ||
     realTimeEmailStatus === 'exists_provider' || 
     realTimeEmailStatus === 'exists_admin' || 
-    realTimeEmailStatus === 'invalid' || 
     realTimeEmailStatus === 'checking';
 
   return (
@@ -311,12 +309,14 @@ const GetStartedPage = () => {
                    onChange={handleChange}
                    onBlur={handleBlur}
                    className={`${getInputClass("email")} pl-12 ${
-                     realTimeEmailStatus === 'exists_provider' || realTimeEmailStatus === 'exists_admin' || realTimeEmailStatus === 'invalid'
+                     realTimeEmailStatus === 'exists_provider' || realTimeEmailStatus === 'exists_admin'
                        ? 'border-red-500 focus:border-red-500' 
                        : realTimeEmailStatus === 'exists_seeker'
                        ? 'border-blue-500 focus:border-blue-500'
                        : realTimeEmailStatus === 'available'
                        ? 'border-green-500 focus:border-green-500'
+                           : realTimeEmailStatus === 'invalid'
+                           ? 'border-red-500 focus:border-red-500'
                        : ''
                    }`}
                  />
@@ -361,7 +361,13 @@ const GetStartedPage = () => {
                    <p className="text-blue-600 text-xs font-medium">{realTimeEmailMessage}</p>
                  </div>
                )}
-               {(realTimeEmailStatus === 'invalid' || realTimeEmailStatus === 'error') && (
+               {realTimeEmailStatus === 'error' && (
+                 <div className="flex items-center gap-1 mt-2 p-2 bg-red-50 border border-red-200 rounded-lg">
+                   <AlertCircle className="w-4 h-4 text-red-500 flex-shrink-0" />
+                   <p className="text-red-600 text-xs font-medium">{realTimeEmailMessage}</p>
+                 </div>
+               )}
+               {realTimeEmailStatus === 'invalid' && (
                  <div className="flex items-center gap-1 mt-2 p-2 bg-red-50 border border-red-200 rounded-lg">
                    <AlertCircle className="w-4 h-4 text-red-500 flex-shrink-0" />
                    <p className="text-red-600 text-xs font-medium">{realTimeEmailMessage}</p>

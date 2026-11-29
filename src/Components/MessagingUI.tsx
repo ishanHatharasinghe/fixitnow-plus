@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { MessageSquare, X, Send, Trash2, ChevronLeft, Search, User } from 'lucide-react';
 import { useMessaging } from '../contexts/MessagingContext';
 import { useAuth } from '../hooks/useAuth';
+import { messagingService } from '../services/messagingService';
 
 /* ─── Inject global styles ──────────────────────────────────────────────────── */
 const STYLES = `
@@ -153,6 +154,12 @@ const STYLES = `
     flex-shrink: 0;
   }
   .msg-conv-time { font-size: 11px; color: #C0BAB3; }
+  .msg-unread-badge {
+    min-width: 19px; height: 19px; padding: 0 5px;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: 999px; background: #FF5A00; color: #fff;
+    font-size: 10px; font-weight: 700; line-height: 1;
+  }
 
   /* Action buttons — always visible on mobile (no hover), hover on desktop */
   .msg-conv-actions {
@@ -516,6 +523,7 @@ const MessagingUI: React.FC<{
     error,
     selectConversation,
     sendMessage,
+    markAsRead,
     deleteConversation,
     clearError,
   } = useMessaging();
@@ -527,6 +535,41 @@ const MessagingUI: React.FC<{
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
+
+  const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    if (!isOpen || !currentUser?.uid || conversations.length === 0) return;
+    let active = true;
+    void messagingService.getUnreadMessageCounts(
+      currentUser.uid,
+      conversations.map((conversation) => conversation.id)
+    ).then((counts) => {
+      if (active) setUnreadCounts(counts);
+    }).catch((err: unknown) => {
+      console.error('Failed to load unread message counts:', err);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [isOpen, currentUser?.uid, conversations, currentConversation?.id, messages]);
+
+  useEffect(() => {
+    const userId = currentUser?.uid;
+    const conversationId = currentConversation?.id;
+    if (!isOpen || !userId || !conversationId) return;
+
+    messages.forEach((message) => {
+      if (
+        message.conversationId === conversationId
+        && message.senderId !== userId
+        && !(message.readBy ?? []).includes(userId)
+      ) {
+        void markAsRead(message.id);
+      }
+    });
+  }, [isOpen, currentUser?.uid, currentConversation?.id, messages, markAsRead]);
 
   useEffect(() => {
     if (isOpen && initialConversationId) {
@@ -637,6 +680,7 @@ const MessagingUI: React.FC<{
                       conversation={conv}
                       isActive={currentConversation?.id === conv.id}
                       currentUserId={currentUser?.uid}
+                      unreadCount={unreadCounts[conv.id] ?? 0}
                       onClick={() => handleSelectConversation(conv.id)}
                       onDelete={() => setConfirmDeleteId(conv.id)}
                       onViewProfile={(providerId) =>
@@ -803,10 +847,11 @@ const ConversationItem: React.FC<{
   conversation: any;
   isActive: boolean;
   currentUserId?: string;
+  unreadCount: number;
   onClick: () => void;
   onDelete: () => void;
   onViewProfile: (participantId: string) => void;
-}> = ({ conversation, isActive, currentUserId, onClick, onDelete, onViewProfile }) => {
+}> = ({ conversation, isActive, currentUserId, unreadCount, onClick, onDelete, onViewProfile }) => {
   const ids = Object.keys(conversation.participants);
   const otherId = ids.find((id) => id !== currentUserId) ?? ids[0];
   const other = conversation.participants[otherId];
@@ -823,6 +868,11 @@ const ConversationItem: React.FC<{
         <span className="msg-conv-time">
           {conversation.lastMessageTime?.toLocaleDateString([], { month: 'short', day: 'numeric' })}
         </span>
+        {unreadCount > 0 && (
+          <span className="msg-unread-badge" aria-label={`${unreadCount} unread messages`}>
+            {unreadCount > 99 ? '99+' : unreadCount}
+          </span>
+        )}
 
         {/* Action buttons — appear on hover */}
         <div className="msg-conv-actions">

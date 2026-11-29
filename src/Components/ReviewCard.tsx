@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { Star, User, Calendar, Edit, Trash2, MoreVertical, Heart } from 'lucide-react';
 import DeleteConfirmationModal from './DeleteConfirmationModal';
 import { reviewService, type Review } from '../services/reviewService';
-import { Timestamp } from 'firebase/firestore';
 
 interface ReviewCardProps {
   review: Review;
@@ -48,7 +47,7 @@ const ReviewCard: React.FC<ReviewCardProps> = ({
       currentUserId === review.serviceProviderId ||
       userRole === 'admin');
 
-  // ── Initialise reaction state from Firestore ─────────────────────────────────
+  // ── Initialise reaction state from Supabase ──────────────────────────────────
   useEffect(() => {
     if (!isAuthenticated) return;
 
@@ -106,9 +105,9 @@ const ReviewCard: React.FC<ReviewCardProps> = ({
 
   // ── Helpers ──────────────────────────────────────────────────────────────────
 
-  const formatDate = (date: Date | string | Timestamp): string => {
+  const formatDate = (date: Date | string): string => {
     try {
-      const d = date instanceof Timestamp ? date.toDate() : new Date(date);
+      const d = new Date(date);
       return d.toLocaleDateString('en-US', {
         year: 'numeric',
         month: 'short',

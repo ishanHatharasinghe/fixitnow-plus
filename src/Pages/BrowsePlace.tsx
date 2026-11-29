@@ -10,12 +10,14 @@ import {
   Mail,
   ChevronLeft,
   ChevronRight,
-  List
+  List,
+  User
 } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
 
 import SampleImg from "../assets/AboutSection/img1.webp";
-import { postService } from "../services/postService";
+import { postService, type Post } from "../services/postService";
+import { supabase } from "../lib/supabase";
 import ReviewModal from "../Components/ReviewModal";
 
 // ─── Data ────────────────────────────────────────────────────────────────────
@@ -249,6 +251,30 @@ const FullDetailsModal = ({
                 </p>
               </div>
 
+              <div className="rounded-xl border border-gray-100 bg-white p-3">
+                <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-gray-400">Service Provider</p>
+                <div className="flex items-center gap-2.5">
+                  <div className="h-10 w-10 flex-shrink-0 overflow-hidden rounded-full bg-blue-50 flex items-center justify-center">
+                    {card.providerProfilePicture ? (
+                      <img src={card.providerProfilePicture} alt="" className="h-full w-full object-cover" />
+                    ) : (
+                      <User className="h-5 w-5 text-[#0072D1]" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-bold text-gray-900">{card.providerName || card.ownerName || "Service Provider"}</p>
+                    {isLoggedIn ? (
+                      <>
+                        <p className="truncate text-[10px] text-gray-500">{card.providerPhoneNumber || card.mobile || card.phone || "Phone unavailable"}</p>
+                        <p className="truncate text-[10px] text-gray-500">{card.email || "Email unavailable"}</p>
+                      </>
+                    ) : (
+                      <p className="truncate text-[10px] text-gray-500">Log in to view contact details</p>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               {isLoggedIn ? (
                 <div className="rounded-xl border border-blue-100 bg-blue-50/40 p-3 flex flex-col gap-2">
                   <p className="text-[10px] font-bold text-[#0072D1] uppercase tracking-wider">
@@ -258,7 +284,7 @@ const FullDetailsModal = ({
                     <span className="w-[22px] h-[22px] rounded-md bg-blue-100 flex items-center justify-center flex-shrink-0">
                       <Phone className="w-3 h-3 text-[#0072D1]" />
                     </span>
-                    +94 {card.mobile || card.phone || "—"}
+                    +94 {card.providerPhoneNumber || card.mobile || card.phone || "—"}
                   </div>
                   <div className="flex items-center gap-2 text-[11px] text-gray-600 font-medium">
                     <span className="w-[22px] h-[22px] rounded-md bg-orange-100 flex items-center justify-center flex-shrink-0">
@@ -326,7 +352,7 @@ const FullDetailsModal = ({
               <div className="flex items-center gap-4">
                 <span className="flex items-center gap-1.5 text-[11px] text-gray-500 font-medium">
                   <Phone className="w-3.5 h-3.5 text-[#0072D1]" />
-                  +94 {card.mobile || card.phone || "—"}
+                  +94 {card.providerPhoneNumber || card.mobile || card.phone || "—"}
                 </span>
                 <span className="flex items-center gap-1.5 text-[11px] text-gray-500 font-medium">
                   <Mail className="w-3.5 h-3.5 text-[#FF5A00]" />
@@ -426,6 +452,22 @@ const ServiceCard = ({
         {card.description}
       </p>
 
+      <div className="flex items-center gap-2.5 rounded-xl bg-gray-50 p-2.5">
+        <div className="h-9 w-9 flex-shrink-0 overflow-hidden rounded-full bg-blue-50 flex items-center justify-center">
+          {card.providerProfilePicture ? (
+            <img src={card.providerProfilePicture} alt="" loading="lazy" className="h-full w-full object-cover" />
+          ) : (
+            <User className="h-4 w-4 text-[#0072D1]" />
+          )}
+        </div>
+        <div className="min-w-0">
+          <p className="truncate text-xs font-bold text-gray-800">{card.providerName || card.ownerName || "Service Provider"}</p>
+          <p className="truncate text-[10px] text-gray-500">
+            {isLoggedIn ? card.providerPhoneNumber || card.mobile || card.phone || "Provider contact" : "Service Provider"}
+          </p>
+        </div>
+      </div>
+
       {/* Divider */}
       <div className="border-t border-gray-100" />
 
@@ -436,7 +478,7 @@ const ServiceCard = ({
             <span className="w-[22px] h-[22px] rounded-md bg-blue-50 flex items-center justify-center flex-shrink-0">
               <Phone className="w-3 h-3 text-[#0072D1]" />
             </span>
-            +94 {card.phone || card.mobile}
+            +94 {card.providerPhoneNumber || card.phone || card.mobile}
           </div>
           <div className="flex items-center gap-2 text-[11px] text-gray-500 font-medium">
             <span className="w-[22px] h-[22px] rounded-md bg-orange-50 flex items-center justify-center flex-shrink-0">
@@ -761,6 +803,12 @@ const BrowsePlace = () => {
 
   const [selectedCard, setSelectedCard] = useState<any>(null);
   const [posts, setPosts] = useState<any[]>([]);
+  const [providerProfiles, setProviderProfiles] = useState<Record<string, {
+    displayName: string;
+    profilePicture: string;
+    photoURL: string;
+    phoneNumber: string;
+  }>>({});
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [reloadPosts, setReloadPosts] = useState(0);
@@ -775,52 +823,127 @@ const BrowsePlace = () => {
     const urlParams = new URLSearchParams(routerLocation.search);
 
     const servicesParam = urlParams.get("services");
-    if (servicesParam) {
-      const services = servicesParam.split(",").map(s => s.trim()).filter(Boolean);
-      setSelectedServices(services);
-    }
+    setSelectedServices(servicesParam
+      ? servicesParam.split(",").map((service) => service.trim()).filter(Boolean)
+      : []);
 
     const priceMinParam = urlParams.get("priceMin");
     const priceMaxParam = urlParams.get("priceMax");
-    if (priceMinParam) setPriceMin(priceMinParam);
-    if (priceMaxParam) setPriceMax(priceMaxParam);
+    setPriceMin(priceMinParam ?? "");
+    setPriceMax(priceMaxParam ?? "");
 
     const emergencyParam = urlParams.get("emergency");
-    if (emergencyParam) setEmergencyService(emergencyParam);
+    setEmergencyService(emergencyParam);
 
     const qParam = urlParams.get("q") || "";
     const citiesParam = urlParams.get("cities");
     const provincesParam = urlParams.get("provinces");
 
-    if (qParam) {
-      setCitySearch(qParam);
-    }
+    setCitySearch(qParam);
 
     // Handle both cities and provinces - they can be used together
-    if (citiesParam) {
-      const cities = citiesParam.split(",").map(c => c.trim()).filter(Boolean);
-      setSelectedDistricts(cities);
-    }
-    if (provincesParam) {
-      const provinces = provincesParam.split(",").map(p => p.trim()).filter(Boolean);
-      setSelectedProvinces(provinces);
-    }
+    setSelectedDistricts(citiesParam
+      ? citiesParam.split(",").map((city) => city.trim()).filter(Boolean)
+      : []);
+    setSelectedProvinces(provincesParam
+      ? provincesParam.split(",").map((province) => province.trim()).filter(Boolean)
+      : []);
   }, [routerLocation.search]);
 
   // ── Listen for approved posts in real time ─────────────────────────────────
   useEffect(() => {
+    let active = true;
+    let refreshSequence = 0;
     setLoading(true);
     setLoadError(false);
-    const unsubscribe = postService.subscribeToPostsByStatus("approved", (approvedPosts) => {
+    const applyApprovedPosts = (approvedPosts: Post[]) => {
+      if (!active) return;
       setPosts(approvedPosts);
+      setSelectedCard((currentCard: any) => currentCard && !approvedPosts.some((post) => post.id === currentCard.id)
+        ? null
+        : currentCard);
       setLoading(false);
-    }, 100, (error) => {
-      console.error("Error loading approved posts:", error);
-      setLoadError(true);
-      setLoading(false);
-    });
-    return () => unsubscribe();
+      setLoadError(false);
+    };
+    const reloadApprovedPosts = async () => {
+      const requestSequence = ++refreshSequence;
+      try {
+        const approvedPosts = await postService.getApprovedPosts(100);
+        if (active && requestSequence === refreshSequence) {
+          applyApprovedPosts(approvedPosts);
+        }
+      } catch (error) {
+        if (!active || requestSequence !== refreshSequence) return;
+        console.error("Error refreshing approved posts after provider status change:", error);
+        setPosts([]);
+        setSelectedCard(null);
+        setLoadError(true);
+        setLoading(false);
+      }
+    };
+    void reloadApprovedPosts();
+
+    const browseChannel = supabase.channel(`browse-listings:${crypto.randomUUID()}`)
+      .on("postgres_changes", {
+        event: "*",
+        schema: "public",
+        table: "posts",
+      }, () => {
+        void reloadApprovedPosts();
+      })
+      .on("postgres_changes", {
+        event: "UPDATE",
+        schema: "public",
+        table: "profiles",
+        filter: "role=eq.service_provider",
+      }, () => {
+        void reloadApprovedPosts();
+      })
+      .subscribe((status, error) => {
+        if (status === "SUBSCRIBED") {
+          void reloadApprovedPosts();
+        } else if ((status === "CHANNEL_ERROR" || status === "TIMED_OUT") && error) {
+          console.error("Browse listings realtime subscription failed:", error);
+        }
+      });
+
+    return () => {
+      active = false;
+      void supabase.removeChannel(browseChannel);
+    };
   }, [currentUser?.uid, reloadPosts]);
+
+  const providerIdsKey = useMemo(
+    () => [...new Set(posts.map((post) => post.serviceProviderId).filter(Boolean))].sort().join(","),
+    [posts]
+  );
+
+  useEffect(() => {
+    if (!providerIdsKey) return;
+    let active = true;
+    const loadProviderProfiles = async () => {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("id,displayName,profilePicture,photoURL,phoneNumber")
+        .in("id", providerIdsKey.split(","));
+      if (error) throw error;
+      if (!active) return;
+      const profiles: typeof providerProfiles = {};
+      for (const profile of data ?? []) {
+        profiles[profile.id] = {
+          displayName: profile.displayName || "",
+          profilePicture: profile.profilePicture || "",
+          photoURL: profile.photoURL || "",
+          phoneNumber: profile.phoneNumber || "",
+        };
+      }
+      setProviderProfiles(profiles);
+    };
+    void loadProviderProfiles().catch((error: unknown) => {
+      console.error("Could not load public provider details for service cards:", error);
+    });
+    return () => { active = false; };
+  }, [providerIdsKey]);
 
   // ── Close service dropdown on outside click ──────────────────────────────────
   useEffect(() => {
@@ -1009,6 +1132,12 @@ const BrowsePlace = () => {
       ? selectedServices[0]
       : `${selectedServices.length} Selected`;
 
+  const applySearch = useCallback(() => {
+    setDebouncedCitySearch(citySearch);
+    setCurrentPage(1);
+    setIsServiceOpen(false);
+  }, [citySearch]);
+
   const filterProps = {
     selectedServices, toggleService,
     priceMin, setPriceMin,
@@ -1021,11 +1150,17 @@ const BrowsePlace = () => {
     onClose: () => setIsFilterOpen(false)
   };
 
-  const normalizeCard = (post: any) => ({
-    ...post,
-    img: post.images?.[0] || SampleImg,
-    images: post.images && post.images.length > 0 ? post.images : [SampleImg]
-  });
+  const normalizeCard = (post: any) => {
+    const provider = providerProfiles[post.serviceProviderId];
+    return {
+      ...post,
+      providerName: provider?.displayName || post.ownerName || "Service Provider",
+      providerProfilePicture: provider?.profilePicture || provider?.photoURL || "",
+      providerPhoneNumber: provider?.phoneNumber || post.mobile || post.phone || "",
+      img: post.images?.[0] || SampleImg,
+      images: post.images && post.images.length > 0 ? post.images : [SampleImg]
+    };
+  };
 
   const handleViewDetails = (card: any) => {
     setSelectedCard(card);
@@ -1052,6 +1187,9 @@ const BrowsePlace = () => {
                 type="text"
                 value={citySearch}
                 onChange={(e) => setCitySearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") applySearch();
+                }}
                 placeholder="Search by city, area, or service title…"
                 className="w-full bg-transparent outline-none text-gray-700 text-sm placeholder-gray-400 font-medium"
               />
@@ -1061,7 +1199,10 @@ const BrowsePlace = () => {
                 </button>
               )}
             </div>
-            <button className="relative overflow-hidden flex items-center justify-center gap-2 px-8 h-14 rounded-2xl bg-[#0072D1] text-white font-bold text-sm shadow-lg transition-all duration-300 hover:bg-black hover:scale-105 group flex-shrink-0">
+            <button
+              onClick={applySearch}
+              className="relative overflow-hidden flex items-center justify-center gap-2 px-8 h-14 rounded-2xl bg-[#0072D1] text-white font-bold text-sm shadow-lg transition-all duration-300 hover:bg-black hover:scale-105 group flex-shrink-0"
+            >
               <Search className="w-5 h-5 relative z-10" strokeWidth={2.5} />
               <span className="relative z-10">Find</span>
               <div className="absolute inset-0 bg-white/20 transform -skew-x-12 -translate-x-full group-hover:translate-x-full transition-transform duration-700" />
@@ -1077,6 +1218,9 @@ const BrowsePlace = () => {
                   type="text"
                   value={citySearch}
                   onChange={(e) => setCitySearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") applySearch();
+                  }}
                   placeholder="Search city or service…"
                   className="w-full bg-transparent outline-none text-gray-700 text-sm placeholder-gray-400"
                 />
@@ -1095,11 +1239,40 @@ const BrowsePlace = () => {
               </button>
             </div>
             <div className="flex items-center gap-2">
-              <div className="flex-1 flex items-center justify-between bg-white border border-gray-200 rounded-xl px-3 h-12 shadow-sm text-gray-500 cursor-pointer">
-                <span className="text-sm font-medium">{serviceLabel}</span>
-                <ChevronDown className="w-4 h-4" />
+              <div ref={serviceDropdownRef} className="relative flex-1 min-w-0">
+                <button
+                  type="button"
+                  aria-expanded={isServiceOpen}
+                  aria-controls="browse-service-options"
+                  onClick={() => setIsServiceOpen((open) => !open)}
+                  className="w-full flex items-center justify-between bg-white border border-gray-200 rounded-xl px-3 h-12 shadow-sm text-gray-500"
+                >
+                  <span className="text-sm font-medium truncate">{serviceLabel}</span>
+                  <ChevronDown className="w-4 h-4 flex-shrink-0" />
+                </button>
+                {isServiceOpen && (
+                  <div
+                    id="browse-service-options"
+                    className="absolute top-full left-0 right-0 z-40 mt-2 max-h-64 overflow-y-auto rounded-xl border border-gray-200 bg-white p-3 shadow-xl"
+                  >
+                    {servicesList.map((service) => (
+                      <label key={service} className="flex items-center gap-2 py-2 text-sm text-gray-700">
+                        <input
+                          type="checkbox"
+                          checked={selectedServices.includes(service)}
+                          onChange={() => toggleService(service)}
+                          className="h-4 w-4 rounded accent-[#FF5A00]"
+                        />
+                        {service}
+                      </label>
+                    ))}
+                  </div>
+                )}
               </div>
-              <button className="relative overflow-hidden flex items-center justify-center gap-2 px-5 h-12 rounded-xl bg-[#0072D1] text-white font-bold text-sm shadow-lg transition-all duration-300 hover:bg-black group flex-shrink-0">
+              <button
+                onClick={applySearch}
+                className="relative overflow-hidden flex items-center justify-center gap-2 px-5 h-12 rounded-xl bg-[#0072D1] text-white font-bold text-sm shadow-lg transition-all duration-300 hover:bg-black group flex-shrink-0"
+              >
                 <Search className="w-4 h-4 relative z-10" strokeWidth={2.5} />
                 <span className="relative z-10">Find</span>
                 <div className="absolute inset-0 bg-white/20 transform -skew-x-12 -translate-x-full group-hover:translate-x-full transition-transform duration-700" />

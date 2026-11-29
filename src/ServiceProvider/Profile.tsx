@@ -1,12 +1,9 @@
 import React, { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
-import { userService } from "../services/userService";
 import { reviewService } from "../services/reviewService";
 import { postService } from "../services/postService";
 import { notificationService, type AppNotification } from "../services/notificationService";
-import { doc, getDoc } from "firebase/firestore";
-import { db } from "../firebase";
 import ReviewModal from "../Components/ReviewModal";
 import ReviewsList from "../Components/ReviewsList";
 import {
@@ -33,6 +30,7 @@ import {
   AlertCircle,
   XCircle,
   CheckCircle,
+  Star,
 } from "lucide-react";
 import ConfirmDeletePostModal from "../Components/ConfirmDeletePostModal";
 import { useToast } from "../contexts/ToastContext";
@@ -599,28 +597,44 @@ const NotificationsPanel = ({
                 }`}
             >
               <div className={`flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center
-                ${(notif.type === "post_approved" || notif.type === "booking_approved" || notif.type === "provider_verified") ? "bg-green-100" : notif.type === "booking_reminder" ? "bg-amber-100" : notif.type === "booking_overdue" ? "bg-red-100" : notif.type === "booking_request" ? "bg-purple-100" : notif.type === "new_message" ? "bg-blue-100" : "bg-red-100"}`}>
+                ${(notif.type === "post_approved" || notif.type === "booking_approved" || notif.type === "provider_verified") ? "bg-green-100" : notif.type === "booking_completed" || notif.type === "review_approved" ? "bg-emerald-100" : notif.type === "booking_reminder" ? "bg-amber-100" : notif.type === "booking_overdue" || notif.type === "post_declined" || notif.type === "booking_declined" || notif.type === "provider_rejected" || notif.type === "review_rejected" ? "bg-red-100" : notif.type === "booking_request" ? "bg-purple-100" : notif.type === "booking_cancelled" ? "bg-orange-100" : notif.type === "new_message" ? "bg-blue-100" : notif.type === "review_received" ? "bg-yellow-100" : "bg-red-100"}`}>
                 {notif.type === "provider_verified"
                   ? <RiVerifiedBadgeFill className="w-5 h-5 text-green-600" />
+                  : notif.type === "provider_rejected"
+                  ? <User className="w-5 h-5 text-rose-600" />
                   : notif.type === "booking_reminder"
                   ? <Clock className="w-5 h-5 text-amber-600" />
                   : notif.type === "booking_overdue"
                   ? <AlertCircle className="w-5 h-5 text-red-600" />
                   : notif.type === "post_approved"
                   ? <CircleCheck className="w-5 h-5 text-green-600" />
+                  : notif.type === "post_declined"
+                  ? <BadgeX className="w-5 h-5 text-red-500" />
                   : notif.type === "booking_approved"
                   ? <CalendarCheck className="w-5 h-5 text-green-600" />
+                  : notif.type === "booking_completed"
+                  ? <CheckCircle className="w-5 h-5 text-emerald-600" />
+                  : notif.type === "booking_declined"
+                  ? <CalendarCheck className="w-5 h-5 text-red-500" />
+                  : notif.type === "booking_cancelled"
+                  ? <XCircle className="w-5 h-5 text-orange-600" />
                   : notif.type === "booking_request"
                   ? <BookUp className="w-5 h-5 text-purple-600" />
                   : notif.type === "new_message"
                   ? <MessageSquareWarning className="w-5 h-5 text-blue-600" />
+                  : notif.type === "review_received"
+                  ? <Star className="w-5 h-5 text-yellow-500" />
+                  : notif.type === "review_approved"
+                  ? <Star className="w-5 h-5 text-emerald-600" />
+                  : notif.type === "review_rejected"
+                  ? <Star className="w-5 h-5 text-red-500" />
                   : <BadgeX className="w-5 h-5 text-red-500" />
                 }
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-start justify-between gap-2">
                   <p className={`text-sm font-bold leading-snug
-                    ${(notif.type === "post_approved" || notif.type === "booking_approved" || notif.type === "provider_verified") ? "text-green-700" : notif.type === "booking_reminder" ? "text-amber-700" : notif.type === "booking_overdue" ? "text-red-700" : notif.type === "booking_request" ? "text-purple-700" : notif.type === "new_message" ? "text-blue-700" : "text-red-600"}`}>
+                    ${(notif.type === "post_approved" || notif.type === "booking_approved" || notif.type === "provider_verified") ? "text-green-700" : notif.type === "booking_completed" || notif.type === "review_approved" ? "text-emerald-700" : notif.type === "booking_reminder" ? "text-amber-700" : notif.type === "booking_overdue" || notif.type === "post_declined" || notif.type === "booking_declined" || notif.type === "provider_rejected" || notif.type === "review_rejected" ? "text-red-700" : notif.type === "booking_request" ? "text-purple-700" : notif.type === "booking_cancelled" ? "text-orange-700" : notif.type === "new_message" ? "text-blue-700" : notif.type === "review_received" ? "text-yellow-700" : "text-red-600"}`}>
                     {notif.title}
                   </p>
                   {!notif.read && (
@@ -648,6 +662,7 @@ const NotificationsPanel = ({
 const UserProfile: React.FC = () => {
   const { currentUser, userProfile } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [tab, setTab] = useState<ProfileTab>("about");
   const [page, setPage] = useState(1);
   const [showReviewModal, setShowReviewModal] = useState(false);
@@ -668,8 +683,6 @@ const UserProfile: React.FC = () => {
   const [providerPosts, setProviderPosts] = useState<any[]>([]);
   const [loadingPosts, setLoadingPosts] = useState(true);
 
-  const coverRef = React.useRef<HTMLInputElement>(null);
-  const profileImageRef = React.useRef<HTMLInputElement>(null);
 
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [loadingNotifications, setLoadingNotifications] = useState(true);
@@ -696,6 +709,18 @@ const UserProfile: React.FC = () => {
 
   const unreadNotifCount = notifications.filter((n) => !n.read).length;
 
+  useEffect(() => {
+    const notificationTab = (location.state as { tab?: ProfileTab } | null)?.tab;
+    if (notificationTab) setTab(notificationTab);
+  }, [location.state]);
+
+  useEffect(() => {
+    const postId = (location.state as { postId?: string } | null)?.postId;
+    if (tab !== "posts" || !postId) return;
+    const matchedPost = providerPosts.find((post) => post.id === postId);
+    if (matchedPost) setSelectedPost(matchedPost);
+  }, [tab, providerPosts, location.state]);
+
   const handleMarkAllRead = async () => {
     if (!currentUser?.uid) return;
     try {
@@ -714,27 +739,31 @@ const UserProfile: React.FC = () => {
   };
 
   const handleNotificationClick = (notif: AppNotification) => {
-    // Navigate based on notification type, matching navbar behavior
     if (notif.type === "new_message" && notif.conversationId) {
-      // Open messaging - navigate to profile with messages focus
-      navigate("/profile");
+      window.dispatchEvent(new CustomEvent("fixitnow:open-conversation", {
+        detail: { conversationId: notif.conversationId },
+      }));
       return;
     }
 
-    if (notif.type === "post_approved" || notif.type === "post_declined") {
-      // Navigate to posts tab
+    if (notif.type.startsWith("post_")) {
       setTab("posts");
       return;
     }
 
-    if (notif.type === "booking_approved" || notif.type === "booking_declined" || notif.type === "booking_request" || notif.type === "booking_cancelled" || notif.type === "booking_reminder" || notif.type === "booking_overdue") {
-      // Navigate to bookings page
+    if (notif.type.startsWith("booking_")) {
       navigate("/bookings");
       return;
     }
 
-    // Default: stay on notifications tab
-    setTab("notifications");
+    if (notif.type.startsWith("provider_")) {
+      setTab("about");
+      return;
+    }
+
+    if (notif.type.startsWith("review_")) {
+      setTab("reviews");
+    }
   };
 
   // ── Listen for provider posts in real time ───────────────────────────────
@@ -758,7 +787,7 @@ const UserProfile: React.FC = () => {
   const pendingPosts  = providerPosts.filter(p => !p.status || p.status === 'pending');
   const declinedPosts = providerPosts.filter(p => p.status === 'rejected');
 
-  // ── Listen for provider profile changes ──────────────────────────────────
+  // ── Reuse the authenticated profile stream instead of subscribing twice.
   useEffect(() => {
     if (!currentUser?.uid) {
       setProviderData(null);
@@ -766,23 +795,15 @@ const UserProfile: React.FC = () => {
       return;
     }
 
-    setLoading(true);
-    const unsubscribe = userService.getUserStream(
-      currentUser.uid,
-      (profile) => {
-        setProviderData(profile);
-        setLoading(false);
-        setError(null);
-      },
-      (err) => {
-        console.error('Error listening to provider data:', err);
-        setError('Failed to load provider data');
-        setLoading(false);
-      }
-    );
+    if (!userProfile || userProfile.uid !== currentUser.uid) {
+      setLoading(true);
+      return;
+    }
 
-    return () => unsubscribe();
-  }, [currentUser?.uid]);
+    setProviderData(userProfile);
+    setLoading(false);
+    setError(null);
+  }, [currentUser?.uid, userProfile]);
 
   // ── Listen for reviews in real time ───────────────────────────────────────
   useEffect(() => {
@@ -818,15 +839,10 @@ const UserProfile: React.FC = () => {
     }
   }, [userProfile]);
 
-  const handleCoverChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    if (f) setCoverSrc(URL.createObjectURL(f));
-  };
-
-  const handleProfileImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    if (f) setProfileImageSrc(URL.createObjectURL(f));
-  };
+  useEffect(() => {
+    setCoverSrc(providerData?.coverImage || COVER_IMG);
+    setProfileImageSrc(providerData?.profilePicture || providerData?.photoURL || "");
+  }, [providerData]);
 
   const handleEditPost = (postId: string) => {
     navigate(`/add-post/${postId}`);
@@ -897,14 +913,13 @@ const UserProfile: React.FC = () => {
           <img src={coverSrc} alt="Cover" className="w-full h-full object-cover" />
         </div>
         <button
-          onClick={() => coverRef.current?.click()}
+          onClick={handleEditProfileClick}
           className="absolute top-3 md:top-auto md:bottom-3 right-3 z-10 flex items-center gap-1.5
             bg-black/60 hover:bg-[#0072D1] text-white text-xs font-bold
             px-3 py-1.5 rounded-xl transition-colors shadow-lg backdrop-blur-sm"
         >
           <Camera className="w-3.5 h-3.5" /> Edit Cover
         </button>
-        <input ref={coverRef} type="file" accept="image/*" className="hidden" onChange={handleCoverChange} />
 
         {/* Avatar */}
         <div className="absolute left-6 md:left-8 -bottom-12 md:-bottom-16">
@@ -915,7 +930,7 @@ const UserProfile: React.FC = () => {
               )}
             </div>
             <button
-              onClick={() => profileImageRef.current?.click()}
+              onClick={handleEditProfileClick}
               className="absolute bottom-0 right-0 flex items-center justify-center w-9 h-9 md:w-11 md:h-11
                 bg-[#0072D1] hover:bg-black text-white rounded-full shadow-lg transition-colors"
             >
@@ -923,7 +938,6 @@ const UserProfile: React.FC = () => {
             </button>
           </div>
         </div>
-        <input ref={profileImageRef} type="file" accept="image/*" className="hidden" onChange={handleProfileImageChange} />
       </div>
 
       {/* ── DESKTOP layout ── */}

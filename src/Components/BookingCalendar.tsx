@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 interface BookingCalendarProps {
@@ -13,11 +13,28 @@ interface BookingCalendarProps {
 
 const BookingCalendar: React.FC<BookingCalendarProps> = ({ bookings }) => {
   const [currentDate, setCurrentDate] = useState(new Date());
-  const [hoveredDate, setHoveredDate] = useState<string | null>(null);
+  const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
 
   const calendarBookings = bookings.filter(
     (booking) => booking.status === "pending" || booking.status === "approved"
   );
+
+  const getDateKey = (date: Date) => {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  };
+
+  const bookingsByDate = useMemo(() => {
+    const grouped = new Map<string, BookingCalendarProps["bookings"]>();
+    for (const booking of calendarBookings) {
+      if (Number.isNaN(booking.bookingDate.getTime())) continue;
+      const key = getDateKey(booking.bookingDate);
+      grouped.set(key, [...(grouped.get(key) ?? []), booking]);
+    }
+    return grouped;
+  }, [calendarBookings]);
 
   const getDaysInMonth = (date: Date) => {
     return new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
@@ -27,17 +44,17 @@ const BookingCalendar: React.FC<BookingCalendarProps> = ({ bookings }) => {
     return new Date(date.getFullYear(), date.getMonth(), 1).getDay();
   };
 
-  const getDateKey = (date: Date) => {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, "0");
-    const day = String(date.getDate()).padStart(2, "0");
-    return `${year}-${month}-${day}`;
-  };
+  const getTimeLabel = (date: Date) => date.toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+
+  const getStatusClass = (status: string) => status === "pending"
+    ? "bg-amber-100 text-amber-800"
+    : "bg-green-100 text-green-800";
 
   const getBookingsForDate = (year: number, month: number, day: number) => {
-    const date = new Date(year, month, day);
-    const dateKey = getDateKey(date);
-    return calendarBookings.filter((booking) => getDateKey(booking.bookingDate) === dateKey);
+    return bookingsByDate.get(getDateKey(new Date(year, month, day))) ?? [];
   };
 
   const previousMonth = () => {
@@ -51,6 +68,10 @@ const BookingCalendar: React.FC<BookingCalendarProps> = ({ bookings }) => {
   const daysInMonth = getDaysInMonth(currentDate);
   const firstDay = getFirstDayOfMonth(currentDate);
   const monthName = currentDate.toLocaleString("default", { month: "long", year: "numeric" });
+  const selectedBookings = selectedDateKey ? bookingsByDate.get(selectedDateKey) ?? [] : [];
+  const selectedDate = selectedDateKey
+    ? new Date(`${selectedDateKey}T00:00:00`)
+    : null;
 
   const days = [];
   for (let i = 0; i < firstDay; i++) {
@@ -61,41 +82,41 @@ const BookingCalendar: React.FC<BookingCalendarProps> = ({ bookings }) => {
   }
 
   return (
-    <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm">
-      <div className="flex items-center justify-between mb-6">
-        <h3 className="font-bold text-gray-900 text-lg">{monthName}</h3>
-        <div className="flex gap-2">
+    <div className="mx-auto max-w-3xl rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:p-4">
+      <div className="mb-3 flex items-center justify-between">
+        <h3 className="font-bold text-gray-900 text-base">{monthName}</h3>
+        <div className="flex gap-1">
           <button
             onClick={previousMonth}
-            className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
+            className="rounded-lg p-1.5 hover:bg-gray-100 transition-colors"
             aria-label="Previous month"
           >
-            <ChevronLeft className="w-5 h-5 text-gray-600" />
+            <ChevronLeft className="h-4 w-4 text-gray-600" />
           </button>
           <button
             onClick={nextMonth}
-            className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
+            className="rounded-lg p-1.5 hover:bg-gray-100 transition-colors"
             aria-label="Next month"
           >
-            <ChevronRight className="w-5 h-5 text-gray-600" />
+            <ChevronRight className="h-4 w-4 text-gray-600" />
           </button>
         </div>
       </div>
 
       {/* Weekday headers */}
-      <div className="grid grid-cols-7 gap-2 mb-2">
+      <div className="mb-1 grid grid-cols-7 gap-1">
         {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
-          <div key={day} className="text-center text-xs font-bold text-gray-500 py-2">
+          <div key={day} className="py-1 text-center text-[10px] font-bold text-gray-500">
             {day}
           </div>
         ))}
       </div>
 
       {/* Calendar days */}
-      <div className="grid grid-cols-7 gap-2">
+      <div className="grid grid-cols-7 gap-1">
         {days.map((day, index) => {
           if (!day) {
-            return <div key={`empty-${index}`} className="aspect-square" />;
+            return <div key={`empty-${index}`} className="h-[68px] sm:h-[76px]" />;
           }
 
           const dateBookings = getBookingsForDate(
@@ -104,63 +125,79 @@ const BookingCalendar: React.FC<BookingCalendarProps> = ({ bookings }) => {
             day
           );
           const hasBookings = dateBookings.length > 0;
-          const dateKey = `${currentDate.getFullYear()}-${currentDate.getMonth()}-${day}`;
-          const isHovered = hoveredDate === dateKey;
+          const dateKey = getDateKey(new Date(
+            currentDate.getFullYear(),
+            currentDate.getMonth(),
+            day
+          ));
+          const isSelected = selectedDateKey === dateKey;
+          const firstBooking = dateBookings[0];
 
           return (
-            <div
+            <button
               key={day}
-              className="relative"
-              onMouseEnter={() => hasBookings && setHoveredDate(dateKey)}
-              onMouseLeave={() => setHoveredDate(null)}
+              type="button"
+              onClick={() => setSelectedDateKey(isSelected ? null : dateKey)}
+              aria-label={`${dateBookings.length ? `${dateBookings.length} appointments on ` : ""}${currentDate.toLocaleString("default", { month: "long" })} ${day}`}
+              aria-pressed={isSelected}
+              title={dateBookings.map((booking) => `${booking.customerName || "Appointment"} · ${getTimeLabel(booking.bookingDate)}`).join("\n")}
+              className={`h-[68px] min-w-0 rounded-lg border p-1 text-left transition-colors sm:h-[76px] ${
+                isSelected
+                  ? "border-[#0072D1] bg-blue-50 ring-1 ring-[#0072D1]"
+                  : hasBookings
+                  ? "border-blue-100 bg-blue-50/60 hover:bg-blue-100"
+                  : "border-transparent bg-gray-50 text-gray-700 hover:bg-gray-100"
+              }`}
             >
-              <div
-                className={`aspect-square flex items-center justify-center rounded-lg text-sm font-semibold cursor-default transition-all ${
-                  hasBookings
-                    ? "bg-[#0072D1] text-white shadow-md"
-                    : "bg-gray-50 text-gray-700 hover:bg-gray-100"
-                }`}
-              >
+              <span className={`block text-xs font-bold ${hasBookings ? "text-[#0072D1]" : "text-gray-700"}`}>
                 {day}
-              </div>
-
-              {/* Hover popup */}
-              {isHovered && hasBookings && (
-                <div className="absolute z-10 top-full mt-2 left-0 bg-white border border-gray-200 rounded-lg shadow-lg p-3 min-w-[280px]">
-                  <div className="space-y-2">
-                    {dateBookings.map((booking) => (
-                      <div
-                        key={booking.id}
-                        className="text-xs border-l-2 border-[#0072D1] pl-2"
-                      >
-                        <p className="font-semibold text-gray-900">
-                          {booking.customerName}
-                        </p>
-                        <p className="text-gray-600">
-                          {booking.address}
-                        </p>
-                        <span
-                          className={`inline-block mt-1 px-2 py-1 rounded text-[10px] font-bold ${
-                            booking.status === "pending"
-                              ? "bg-yellow-100 text-yellow-700"
-                              : booking.status === "approved"
-                              ? "bg-green-100 text-green-700"
-                              : booking.status === "declined"
-                              ? "bg-red-100 text-red-700"
-                              : "bg-blue-100 text-blue-700"
-                          }`}
-                        >
-                          {booking.status}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+              </span>
+              {firstBooking && (
+                <span className="mt-1 block min-w-0">
+                  <span className="block truncate text-[9px] font-semibold leading-tight text-gray-700 sm:text-[10px]">
+                    {firstBooking.customerName || "Appointment"}
+                  </span>
+                  <span className="block truncate text-[9px] leading-tight text-gray-500">
+                    {getTimeLabel(firstBooking.bookingDate)}
+                    {dateBookings.length > 1 ? ` +${dateBookings.length - 1}` : ""}
+                  </span>
+                </span>
               )}
-            </div>
+            </button>
           );
         })}
       </div>
+
+      {selectedDate && (
+        <div className="mt-3 border-t border-gray-100 pt-3">
+          <h4 className="mb-2 text-xs font-bold text-gray-800">
+            {selectedDate.toLocaleDateString(undefined, {
+              weekday: "long",
+              month: "long",
+              day: "numeric",
+            })}
+          </h4>
+          {selectedBookings.length === 0 ? (
+            <p className="text-xs text-gray-500">No appointments on this day.</p>
+          ) : (
+            <div className="space-y-2">
+              {selectedBookings.map((booking) => (
+                <div key={booking.id} className="flex items-start gap-2 border-l-2 border-[#0072D1] pl-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-semibold text-gray-900">
+                      {getTimeLabel(booking.bookingDate)} · {booking.customerName || "Appointment"}
+                    </p>
+                    <p className="truncate text-[11px] text-gray-600">{booking.address || "Address not provided"}</p>
+                  </div>
+                  <span className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold capitalize ${getStatusClass(booking.status)}`}>
+                    {booking.status}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };

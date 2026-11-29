@@ -1,56 +1,10 @@
-/**
- * messagingService.ts
- *
- * Core messaging service for real-time 1-on-1 chat between users.
- *
- * DATABASE STRUCTURE:
- * /conversations/{conversationId}
- *   ├── participantIds: [uid1, uid2]
- *   ├── participants: {
- *   │   uid1: { name, avatar, role },
- *   │   uid2: { name, avatar, role }
- *   │ }
- *   ├── lastMessage: string
- *   ├── lastMessageTime: Timestamp
- *   ├── deletedBy: string[]   ← NEW: tracks per-user soft deletes
- *   ├── createdAt: Timestamp
- *   ├── updatedAt: Timestamp
- *   └── /messages/{messageId}
- *       ├── senderId: uid
- *       ├── text: string
- *       ├── createdAt: Timestamp
- *       └── readBy: [uid]
- */
-
-import {
-  collection,
-  doc,
-  getDocs,
-  getDoc,
-  setDoc,
-  updateDoc,
-  addDoc,
-  deleteDoc,
-  query,
-  where,
-  onSnapshot,
-  orderBy,
-  limit,
-  serverTimestamp,
-  writeBatch,
-  arrayUnion,
-  type Unsubscribe,
-  Timestamp,
-} from 'firebase/firestore';
-import { db } from '../firebase';
-import { notificationService } from './notificationService';
-
-// ─── Types ────────────────────────────────────────────────────────────────────
+import { supabase } from "../lib/supabase";
+import { notificationService } from "./notificationService";
 
 export interface ConversationParticipant {
   name: string;
   avatar?: string | null;
-  role: 'seeker' | 'service_provider' | 'admin';
+  role: "seeker" | "service_provider" | "admin";
   uid?: string;
 }
 
@@ -60,7 +14,7 @@ export interface Conversation {
   participants: Record<string, ConversationParticipant>;
   lastMessage?: string;
   lastMessageTime?: Date;
-  deletedBy?: string[]; // ← NEW: soft-delete per user
+  deletedBy?: string[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -76,147 +30,95 @@ export interface Message {
   readBy?: string[];
 }
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
+type Unsubscribe = () => void;
+type DataRow = Record<string, unknown>;
 
-const conversationsCol = collection(db, 'conversations');
-
-/**
- * Generate a deterministic conversation ID from two user IDs (always sorted).
- */
-function generateConversationId(userId1: string, userId2: string): string {
-  const [id1, id2] = [userId1, userId2].sort();
-  return `${id1}_${id2}`;
+function toDate(value: unknown): Date {
+  const date = value instanceof Date
+    ? value
+    : new Date(typeof value === "string" || typeof value === "number" ? value : 0);
+  return Number.isNaN(date.getTime()) ? new Date(0) : date;
 }
 
-function toDate(value: any): Date {
-  if (!value) return new Date();
-  if (value instanceof Timestamp) return value.toDate();
-  if (typeof value?.toDate === 'function') return value.toDate();
-  if (value instanceof Date) return value;
-  return new Date();
-}
-
-function docToConversation(snap: any): Conversation {
-  const d = snap.data();
+function toConversation(row: DataRow): Conversation {
   return {
-    id: snap.id,
-    participantIds: d.participantIds ?? [],
-    participants: d.participants ?? {},
-    lastMessage: d.lastMessage ?? '',
-    lastMessageTime: toDate(d.lastMessageTime),
-    deletedBy: d.deletedBy ?? [],
-    createdAt: toDate(d.createdAt),
-    updatedAt: toDate(d.updatedAt),
-  };
+    ...row,
+    participantIds: row.participantIds as string[],
+    participants: row.participants as Record<string, ConversationParticipant>,
+    lastMessage: row.lastMessage as string | undefined,
+    deletedBy: row.deletedBy as string[] | undefined,
+    lastMessageTime: toDate(row.lastMessageTime),
+    createdAt: toDate(row.createdAt),
+    updatedAt: toDate(row.updatedAt),
+  } as Conversation;
 }
 
-function docToMessage(snap: any): Message {
-  const d = snap.data();
+function toMessage(row: DataRow): Message {
   return {
-    id: snap.id,
-    conversationId: snap.ref.parent.parent?.id || '',
-    senderId: d.senderId ?? '',
-    senderName: d.senderName ?? 'Unknown',
-    senderAvatar: d.senderAvatar,
-    text: d.text ?? '',
-    createdAt: toDate(d.createdAt),
-    readBy: d.readBy ?? [],
-  };
+    ...row,
+    id: String(row.id ?? ""),
+    conversationId: String(row.conversationId ?? ""),
+    senderId: String(row.senderId ?? ""),
+    senderName: String(row.senderName ?? ""),
+    text: String(row.text ?? ""),
+    readBy: row.readBy as string[] | undefined,
+    createdAt: toDate(row.createdAt),
+  } as Message;
 }
 
-function sortMessages(messages: Message[]): Message[] {
-  return [...messages].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+function sortConversations(rows: Conversation[]): Conversation[] {
+  return rows.sort((a, b) => (b.lastMessageTime?.getTime() ?? 0) - (a.lastMessageTime?.getTime() ?? 0));
 }
 
-function sortConversations(conversations: Conversation[]): Conversation[] {
-  return [...conversations].sort((a, b) => {
-    const timeA = a.lastMessageTime?.getTime() ?? 0;
-    const timeB = b.lastMessageTime?.getTime() ?? 0;
-    return timeB - timeA;
-  });
+async function loadMessages(conversationId: string, limitCount?: number): Promise<Message[]> {
+  let request = supabase.from("messages").select("*").eq("conversationId", conversationId)
+    .order("createdAt", { ascending: true });
+  if (limitCount) request = request.limit(limitCount);
+  const { data, error } = await request;
+  if (error) throw error;
+  return (data ?? []).map(toMessage);
 }
-
-// ─── Service ──────────────────────────────────────────────────────────────────
 
 export const messagingService = {
-  /**
-   * Get or create a 1-on-1 conversation between two users.
-   *
-   * FIX: If a conversation was previously soft-deleted by the current user
-   * (i.e., their UID is in `deletedBy`), we remove them from `deletedBy` so
-   * the conversation reappears in their inbox when a new message is sent or
-   * they start the conversation again.
-   */
   async getOrCreateConversation(
     currentUserId: string,
     otherUserId: string,
     currentUserData: ConversationParticipant,
     otherUserData: ConversationParticipant
   ): Promise<string> {
-    const conversationId = generateConversationId(currentUserId, otherUserId);
-    const conversationRef = doc(conversationsCol, conversationId);
+    if (currentUserId === otherUserId) throw new Error("Cannot start a conversation with yourself.");
+    const [id1, id2] = [currentUserId, otherUserId].sort();
+    const conversationId = `${id1}_${id2}`;
+    const now = new Date().toISOString();
+    const { data, error } = await supabase.from("conversations").select("*").eq("id", conversationId).maybeSingle();
+    if (error) throw error;
 
-    try {
-      const conversationSnap = await getDoc(conversationRef);
-
-      if (conversationSnap.exists()) {
-        const data = conversationSnap.data();
-        const deletedBy: string[] = data.deletedBy ?? [];
-
-        // Always refresh participant data (avatar/name may have changed) and
-        // restore soft-delete if applicable — single atomic update.
-        const updatePayload: Record<string, any> = {
-          [`participants.${currentUserId}`]: {
-            name: currentUserData.name,
-            avatar: currentUserData.avatar ?? null,
-            role: currentUserData.role,
-          },
-        };
-        if (deletedBy.includes(currentUserId)) {
-          updatePayload.deletedBy = deletedBy.filter((id) => id !== currentUserId);
-          console.log('[messagingService] Restored soft-deleted conversation:', conversationId);
-        }
-        await updateDoc(conversationRef, updatePayload);
-
-        return conversationId;
-      }
-
-      // Create brand-new conversation
-      console.log('[messagingService] Creating new conversation:', conversationId);
-      const now = new Date();
-
-      await setDoc(conversationRef, {
-        participantIds: [currentUserId, otherUserId],
+    if (data) {
+      const { error: updateError } = await supabase.from("conversations").update({
         participants: {
-          [currentUserId]: {
-            name: currentUserData.name,
-            avatar: currentUserData.avatar ?? null,
-            role: currentUserData.role,
-          },
-          [otherUserId]: {
-            name: otherUserData.name,
-            avatar: otherUserData.avatar ?? null,
-            role: otherUserData.role,
-          },
+          ...data.participants,
+          [currentUserId]: currentUserData,
+          [otherUserId]: otherUserData,
         },
-        lastMessage: '',
-        lastMessageTime: now,
-        deletedBy: [], // ← initialise empty
-        createdAt: now,
+        deletedBy: (data.deletedBy ?? []).filter((id: string) => id !== currentUserId),
         updatedAt: now,
-      });
-
+      }).eq("id", conversationId);
+      if (updateError) throw updateError;
       return conversationId;
-    } catch (error) {
-      console.error('[messagingService.getOrCreateConversation] Error:', error);
-      throw new Error('Failed to get or create conversation');
     }
+
+    const { error: insertError } = await supabase.from("conversations").insert({
+      id: conversationId,
+      participantIds: [id1, id2],
+      participants: { [currentUserId]: currentUserData, [otherUserId]: otherUserData },
+      lastMessage: "",
+      lastMessageTime: now,
+      deletedBy: [],
+    });
+    if (insertError) throw insertError;
+    return conversationId;
   },
 
-  /**
-   * Send a message. If the recipient had soft-deleted this conversation,
-   * restore it for them so the new message appears in their inbox.
-   */
   async sendMessage(
     conversationId: string,
     senderId: string,
@@ -224,194 +126,141 @@ export const messagingService = {
     senderAvatar: string | undefined,
     text: string
   ): Promise<void> {
-    if (!text.trim()) throw new Error('Message cannot be empty');
+    const normalizedText = text.trim();
+    if (!normalizedText) throw new Error("Message cannot be empty");
+    const now = new Date().toISOString();
+    const { error: messageError } = await supabase.from("messages").insert({
+      conversationId,
+      senderId,
+      senderName,
+      senderAvatar: senderAvatar ?? null,
+      text: normalizedText,
+      readBy: [],
+    });
+    if (messageError) throw messageError;
 
-    try {
-      const conversationRef = doc(conversationsCol, conversationId);
-      const messagesCol = collection(conversationRef, 'messages');
-      const now = new Date();
+    const { data: conversation, error: conversationError } = await supabase.from("conversations")
+      .select("participantIds").eq("id", conversationId).single();
+    if (conversationError) throw conversationError;
+    const { error: updateError } = await supabase.from("conversations").update({
+      lastMessage: normalizedText,
+      lastMessageTime: now,
+      updatedAt: now,
+      deletedBy: [],
+    }).eq("id", conversationId);
+    if (updateError) throw updateError;
 
-      // Add message to subcollection
-      await addDoc(messagesCol, {
-        senderId,
-        senderName,
-        senderAvatar: senderAvatar ?? null,
-        text: text.trim(),
-        createdAt: now,
-        readBy: [],
-      });
-
-      // Update conversation metadata.
-      // IMPORTANT: also clear `deletedBy` so the conversation reappears for
-      // the recipient if they had previously soft-deleted it.
-      await updateDoc(conversationRef, {
-        lastMessage: text.trim(),
-        lastMessageTime: now,
-        updatedAt: now,
-        deletedBy: [], // ← restore for all participants when a new message arrives
-      });
-
-      // Notify recipient
-      const conversationSnap = await getDoc(conversationRef);
-      if (conversationSnap.exists()) {
-        const data = conversationSnap.data();
-        const participantIds: string[] = data.participantIds ?? [];
-        const recipientId = participantIds.find((id) => id !== senderId);
-        if (recipientId) {
-          try {
-            await notificationService.createMessageNotification(
-              recipientId,
-              conversationId,
-              senderName,
-              text.trim()
-            );
-          } catch (notifError) {
-            console.warn('[messagingService] Failed to create notification:', notifError);
-          }
-        }
-      }
-
-      console.log('[messagingService] Message sent successfully');
-    } catch (error) {
-      console.error('[messagingService.sendMessage] Error:', error);
-      throw new Error('Failed to send message');
+    const recipientId = (conversation.participantIds as string[]).find((id) => id !== senderId);
+    if (recipientId) {
+      await notificationService.createMessageNotification(recipientId, conversationId, senderName, normalizedText);
     }
   },
 
-  listenToMessages(
-    conversationId: string,
-    callback: (messages: Message[]) => void
-  ): Unsubscribe {
-    const conversationRef = doc(conversationsCol, conversationId);
-    const messagesCol = collection(conversationRef, 'messages');
-    const q = query(messagesCol, orderBy('createdAt', 'asc'));
-
-    return onSnapshot(
-      q,
-      (snap) => {
-        const messages = sortMessages(snap.docs.map(docToMessage));
-        callback(messages);
-      },
-      (error) => {
-        console.error('[messagingService] Messages listener error:', error);
-        callback([]);
-      }
-    );
+  listenToMessages(conversationId: string, callback: (messages: Message[]) => void): Unsubscribe {
+    let active = true;
+    const refresh = () => {
+      void loadMessages(conversationId).then((messages) => {
+        if (active) callback(messages);
+      }).catch((error: unknown) => console.error("Messages listener error:", error));
+    };
+    const channel = supabase.channel(`messages:${conversationId}`)
+      .on("postgres_changes", {
+        event: "*", schema: "public", table: "messages", filter: `conversationId=eq.${conversationId}`,
+      }, refresh)
+      .subscribe((status, error) => {
+        if (status === "CHANNEL_ERROR") console.error("Message subscription failed:", error);
+      });
+    refresh();
+    return () => {
+      active = false;
+      void supabase.removeChannel(channel);
+    };
   },
 
-  /**
-   * Real-time listener for conversations, filtered to exclude soft-deleted ones.
-   */
-  listenToConversations(
-    userId: string,
-    callback: (conversations: Conversation[]) => void
-  ): Unsubscribe {
-    const q = query(conversationsCol, where('participantIds', 'array-contains', userId));
-
-    return onSnapshot(
-      q,
-      (snap) => {
-        const all = snap.docs.map(docToConversation);
-        // Client-side filter: hide conversations the user has soft-deleted
-        const visible = all.filter((c) => !(c.deletedBy ?? []).includes(userId));
-        callback(sortConversations(visible));
-      },
-      (error) => {
-        console.error('[messagingService] Conversations listener error:', error);
-        callback([]);
-      }
-    );
+  listenToConversations(userId: string, callback: (conversations: Conversation[]) => void): Unsubscribe {
+    let active = true;
+    const refresh = async () => {
+      const { data, error } = await supabase.from("conversations").select("*")
+        .contains("participantIds", [userId]);
+      if (error) throw error;
+      const visible = (data ?? []).map(toConversation)
+        .filter((conversation) => !(conversation.deletedBy ?? []).includes(userId));
+      if (active) callback(sortConversations(visible));
+    };
+    const channel = supabase.channel(`conversations:${userId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "conversations" }, () => {
+        void refresh().catch((error: unknown) => console.error("Conversation listener error:", error));
+      })
+      .subscribe((status, error) => {
+        if (status === "CHANNEL_ERROR") console.error("Conversation subscription failed:", error);
+      });
+    void refresh().catch((error: unknown) => console.error("Failed to load conversations:", error));
+    return () => {
+      active = false;
+      void supabase.removeChannel(channel);
+    };
   },
 
   async fetchConversation(conversationId: string): Promise<Conversation | null> {
-    try {
-      const conversationRef = doc(conversationsCol, conversationId);
-      const snap = await getDoc(conversationRef);
-      if (snap.exists()) return docToConversation(snap);
-      return null;
-    } catch (error) {
-      console.error('[messagingService.fetchConversation] Error:', error);
-      throw error;
-    }
+    const { data, error } = await supabase.from("conversations").select("*").eq("id", conversationId).maybeSingle();
+    if (error) throw error;
+    return data ? toConversation(data) : null;
   },
 
-  async fetchMessages(conversationId: string, limitCount: number = 50): Promise<Message[]> {
-    try {
-      const conversationRef = doc(conversationsCol, conversationId);
-      const messagesCol = collection(conversationRef, 'messages');
-      const q = query(messagesCol, orderBy('createdAt', 'asc'), limit(limitCount));
-      const snap = await getDocs(q);
-      return sortMessages(snap.docs.map(docToMessage));
-    } catch (error) {
-      console.error('[messagingService.fetchMessages] Error:', error);
-      throw error;
-    }
+  fetchMessages(conversationId: string, limitCount = 50): Promise<Message[]> {
+    return loadMessages(conversationId, limitCount);
   },
 
-  async markMessageAsRead(
-    conversationId: string,
-    messageId: string,
-    userId: string
-  ): Promise<void> {
-    try {
-      const conversationRef = doc(conversationsCol, conversationId);
-      const messageRef = doc(collection(conversationRef, 'messages'), messageId);
-      const messageSnap = await getDoc(messageRef);
-      if (messageSnap.exists()) {
-        const data = messageSnap.data();
-        const readBy = data.readBy ?? [];
-        if (!readBy.includes(userId)) {
-          await updateDoc(messageRef, { readBy: [...readBy, userId] });
-        }
+  async getUnreadMessageCounts(userId: string, conversationIds: string[]): Promise<Record<string, number>> {
+    const counts = Object.fromEntries(conversationIds.map((id) => [id, 0])) as Record<string, number>;
+    if (conversationIds.length === 0) return counts;
+
+    const pageSize = 1000;
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await supabase.from("messages").select("conversationId")
+        .in("conversationId", conversationIds)
+        .neq("senderId", userId)
+        .not("readBy", "cs", `{${userId}}`)
+        .order("id", { ascending: true })
+        .range(offset, offset + pageSize - 1);
+      if (error) throw error;
+
+      for (const message of data ?? []) {
+        const conversationId = String(message.conversationId);
+        counts[conversationId] = (counts[conversationId] ?? 0) + 1;
       }
-    } catch (error) {
-      console.error('[messagingService.markMessageAsRead] Error:', error);
+      if ((data?.length ?? 0) < pageSize) break;
     }
+
+    return counts;
   },
 
-  /**
-   * Soft-delete a conversation for the current user only ("Delete for me").
-   *
-   * LOGIC:
-   * - Adds `userId` to the `deletedBy` array on the conversation document.
-   * - The conversation (and its messages) remain intact in Firestore.
-   * - The other participant continues to see it normally.
-   * - The `listenToConversations` listener filters out docs where the
-   *   current user's UID is in `deletedBy`, so it disappears from their inbox.
-   * - If either participant sends a new message later, `deletedBy` is cleared
-   *   so both users see the conversation again.
-   */
+  async markMessageAsRead(conversationId: string, messageId: string, userId: string): Promise<void> {
+    const { data, error } = await supabase.from("messages").select("readBy")
+      .eq("id", messageId).eq("conversationId", conversationId).maybeSingle();
+    if (error) throw error;
+    if (!data || (data.readBy as string[]).includes(userId)) return;
+    const { error: updateError } = await supabase.from("messages").update({
+      readBy: [...(data.readBy as string[]), userId],
+    }).eq("id", messageId);
+    if (updateError) throw updateError;
+  },
+
   async deleteConversationForMe(conversationId: string, userId: string): Promise<void> {
-    try {
-      const conversationRef = doc(conversationsCol, conversationId);
-      await updateDoc(conversationRef, {
-        deletedBy: arrayUnion(userId),
-        updatedAt: new Date(),
-      });
-      console.log('[messagingService] Soft-deleted conversation for user:', userId);
-    } catch (error) {
-      console.error('[messagingService.deleteConversationForMe] Error:', error);
-      throw new Error('Failed to delete conversation');
-    }
+    const conversation = await this.fetchConversation(conversationId);
+    if (!conversation) return;
+    const deletedBy = Array.from(new Set([...(conversation.deletedBy ?? []), userId]));
+    const { error } = await supabase.from("conversations").update({
+      deletedBy,
+      updatedAt: new Date().toISOString(),
+    }).eq("id", conversationId);
+    if (error) throw error;
   },
 
-  /**
-   * Hard-delete (legacy — kept for admin use).
-   * Removes the conversation and ALL messages for BOTH participants.
-   */
   async deleteConversation(conversationId: string): Promise<void> {
-    try {
-      const conversationRef = doc(conversationsCol, conversationId);
-      const messagesCol = collection(conversationRef, 'messages');
-      const messagesSnap = await getDocs(messagesCol);
-      const batch = writeBatch(db);
-      messagesSnap.docs.forEach((d) => batch.delete(d.ref));
-      batch.delete(conversationRef);
-      await batch.commit();
-      console.log('[messagingService] Hard-deleted conversation:', conversationId);
-    } catch (error) {
-      console.error('[messagingService.deleteConversation] Error:', error);
-      throw new Error('Failed to delete conversation');
-    }
+    const { error: messageError } = await supabase.from("messages").delete().eq("conversationId", conversationId);
+    if (messageError) throw messageError;
+    const { error } = await supabase.from("conversations").delete().eq("id", conversationId);
+    if (error) throw error;
   },
 };

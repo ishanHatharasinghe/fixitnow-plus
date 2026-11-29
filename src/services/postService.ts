@@ -1,30 +1,4 @@
-/**
- * postService.ts
- *
- * KEY FIX: All queries that combine where() + orderBy() have been changed to
- * use where() ONLY. Results are sorted client-side after fetching.
- * This avoids "The query requires an index" Firestore errors on new projects
- * that haven't manually created composite indexes in the Firebase console.
- */
-
-import {
-  collection,
-  doc,
-  getDoc,
-  setDoc,
-  updateDoc,
-  deleteDoc,
-  query,
-  where,
-  getDocs,
-  orderBy,
-  limit,
-  serverTimestamp,
-  Timestamp,
-  onSnapshot,
-  type Unsubscribe,
-} from 'firebase/firestore';
-import { db } from '../firebase';
+import { supabase } from "../lib/supabase";
 
 export interface Post {
   id: string;
@@ -54,207 +28,208 @@ export interface Post {
   email: string;
   images: string[];
   pdf?: string;
-  status: 'pending' | 'approved' | 'rejected' | 'draft';
+  status: "pending" | "approved" | "rejected" | "draft";
   serviceProviderId: string;
   createdAt: Date;
   updatedAt: Date;
   rejectionReason?: string;
+  isAdminViewed?: boolean;
+  adminViewedAt?: Date | null;
 }
 
-const postsCollection = collection(db, 'posts');
+type PostRow = Record<string, unknown>;
+type Unsubscribe = () => void;
 
-/** Safely convert a Firestore Timestamp or raw value to a JS Date */
-function toDate(value: any): Date {
-  if (!value) return new Date();
-  if (value instanceof Timestamp) return value.toDate();
-  if (typeof value?.toDate === 'function') return value.toDate();
-  if (value instanceof Date) return value;
-  return new Date();
+function toDate(value: unknown): Date {
+  const date = value instanceof Date
+    ? value
+    : new Date(typeof value === "string" || typeof value === "number" ? value : 0);
+  return Number.isNaN(date.getTime()) ? new Date(0) : date;
 }
 
-/** Convert a Firestore doc snapshot to a typed Post */
-function docToPost(docSnap: any): Post {
-  const data = docSnap.data();
+function toPost(row: PostRow): Post {
   return {
-    ...data,
-    id: docSnap.id,
-    createdAt: toDate(data.createdAt),
-    updatedAt: toDate(data.updatedAt),
+    ...row,
+    id: String(row.id ?? ""),
+    createdAt: toDate(row.createdAt),
+    updatedAt: toDate(row.updatedAt),
+    adminViewedAt: row.adminViewedAt ? toDate(row.adminViewedAt) : null,
   } as Post;
 }
 
-/** Sort posts newest-first (client-side — no Firestore index needed) */
 function sortNewest(posts: Post[]): Post[] {
   return posts.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 }
 
 export const postService = {
-
-  // ── CREATE ────────────────────────────────────────────────────────────────────
-
   async createPost(
-    postData: Omit<Post, 'id' | 'createdAt' | 'updatedAt' | 'status' | 'rejectionReason'>
+    postData: Omit<Post, "id" | "createdAt" | "updatedAt" | "status" | "rejectionReason">
   ): Promise<string> {
-    const postRef = doc(postsCollection);
-    await setDoc(postRef, {
+    const { data, error } = await supabase.from("posts").insert({
       ...postData,
-      id: postRef.id,
-      images: [],
-      pdf: '',
-      status: 'pending' as const,
-      rejectionReason: '',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    return postRef.id;
+      images: postData.images ?? [],
+      pdf: postData.pdf ?? "",
+      status: "pending",
+      rejectionReason: "",
+    }).select("id").single();
+    if (error) throw error;
+    return data.id;
   },
-
-  // ── READ ──────────────────────────────────────────────────────────────────────
 
   async getPost(id: string): Promise<Post | null> {
-    const snap = await getDoc(doc(postsCollection, id));
-    return snap.exists() ? docToPost(snap) : null;
+    const { data, error } = await supabase.from("posts").select("*").eq("id", id).maybeSingle();
+    if (error) throw error;
+    return data ? toPost(data) : null;
   },
 
-  /**
-   * Fetch all posts for a provider.
-   * NO orderBy — avoids composite index requirement. Sorted client-side.
-   */
   async getPostsByServiceProvider(serviceProviderId: string): Promise<Post[]> {
-    const snap = await getDocs(
-      query(postsCollection, where('serviceProviderId', '==', serviceProviderId))
-    );
-    return sortNewest(snap.docs.map(docToPost));
+    const { data, error } = await supabase.from("posts").select("*").eq("serviceProviderId", serviceProviderId);
+    if (error) throw error;
+    return sortNewest((data ?? []).map(toPost));
   },
 
-  /**
-   * Fetch posts by status with optional pagination limit.
-   * NO orderBy — sorted client-side.
-   * @param limit - Number of posts to fetch (default 100 for initial load)
-   */
-  async getPostsByStatus(status: Post['status'], limitCount: number = 100): Promise<Post[]> {
-    const snap = await getDocs(
-      query(postsCollection, where('status', '==', status), limit(limitCount))
-    );
-    return sortNewest(snap.docs.map(docToPost));
+  async getPostsByStatus(status: Post["status"], limitCount = 100): Promise<Post[]> {
+    const { data, error } = await supabase.from("posts").select("*")
+      .eq("status", status)
+      .order("createdAt", { ascending: false })
+      .limit(limitCount);
+    if (error) throw error;
+    return sortNewest((data ?? []).map(toPost));
   },
 
-  /** Pending posts for admin queue */
-  async getPendingPosts(): Promise<Post[]> {
-    const snap = await getDocs(
-      query(postsCollection, where('status', '==', 'pending'))
-    );
-    return sortNewest(snap.docs.map(docToPost));
+  getPendingPosts(): Promise<Post[]> {
+    return this.getPostsByStatus("pending");
   },
 
-  /** Approved posts for public BrowsePlace — now with pagination support */
-  async getApprovedPosts(limitCount: number = 100): Promise<Post[]> {
-    const snap = await getDocs(
-      query(postsCollection, where('status', '==', 'approved'), limit(limitCount))
-    );
-    return sortNewest(snap.docs.map(docToPost));
+  getApprovedPosts(limitCount = 100): Promise<Post[]> {
+    return this.getPostsByStatus("approved", limitCount);
   },
 
   subscribeToPostsByServiceProvider(
     serviceProviderId: string,
     callback: (posts: Post[]) => void
   ): Unsubscribe {
-    const q = query(postsCollection, where('serviceProviderId', '==', serviceProviderId));
-    return onSnapshot(q, (snap) => {
-      callback(sortNewest(snap.docs.map(docToPost)));
-    });
+    return this.subscribeToPosts(
+      `posts:provider:${serviceProviderId}`,
+      `serviceProviderId=eq.${serviceProviderId}`,
+      (posts) => posts.filter((post) => post.serviceProviderId === serviceProviderId),
+      callback
+    );
   },
 
   subscribeToPostsByStatus(
-    status: Post['status'],
+    status: Post["status"],
     callback: (posts: Post[]) => void,
-    limitCount: number = 100,
+    limitCount = 100,
     onError?: (error: Error) => void
   ): Unsubscribe {
-    const q = query(postsCollection, where('status', '==', status), limit(limitCount));
-    return onSnapshot(q, (snap) => {
-      callback(sortNewest(snap.docs.map(docToPost)));
-    }, onError);
+    return this.subscribeToPosts(
+      `posts:status:${status}`,
+      undefined,
+      (posts) => posts.filter((post) => post.status === status).slice(0, limitCount),
+      callback,
+      onError
+    );
   },
 
-  subscribeToAllPosts(
-    callback: (posts: Post[]) => void,
-    limitCount?: number
-  ): Unsubscribe {
-    let q = query(postsCollection, orderBy('createdAt', 'desc'));
-    if (limitCount) q = query(q, limit(limitCount));
-    return onSnapshot(q, (snap) => {
-      callback(snap.docs.map(docToPost));
-    });
+  subscribeToAllPosts(callback: (posts: Post[]) => void, limitCount?: number): Unsubscribe {
+    return this.subscribeToPosts(
+      "posts:all",
+      undefined,
+      (posts) => limitCount ? posts.slice(0, limitCount) : posts,
+      callback
+    );
   },
 
-  /**
-   * Get ALL posts — uses orderBy alone (no where) so only a single-field
-   * index is needed, which Firestore creates automatically.
-   */
   async getAllPosts(limitCount?: number): Promise<Post[]> {
-    let q = query(postsCollection, orderBy('createdAt', 'desc'));
-    if (limitCount) q = query(q, limit(limitCount));
-    const snap = await getDocs(q);
-    return snap.docs.map(docToPost);
+    let request = supabase.from("posts").select("*").order("createdAt", { ascending: false });
+    if (limitCount) request = request.limit(limitCount);
+    const { data, error } = await request;
+    if (error) throw error;
+    return (data ?? []).map(toPost);
   },
 
-  /** Client-side keyword search over approved posts */
   async searchPosts(keywords: string): Promise<Post[]> {
     const approved = await this.getApprovedPosts();
-    const terms = keywords.toLowerCase().split(' ').filter(Boolean);
+    const terms = keywords.toLowerCase().split(" ").filter(Boolean);
     return approved.filter((post) => {
-      const haystack = [post.title, post.category, post.description,
-        post.keywords, post.location, post.specificCities].join(' ').toLowerCase();
-      return terms.every((t) => haystack.includes(t));
+      const haystack = [
+        post.title, post.category, post.description, post.keywords,
+        post.location, post.specificCities,
+      ].join(" ").toLowerCase();
+      return terms.every((term) => haystack.includes(term));
     });
   },
 
-  /** Approved posts filtered by category (client-side) */
   async getPostsByCategory(category: string): Promise<Post[]> {
     const approved = await this.getApprovedPosts();
-    return approved.filter(p => p.category === category);
+    return approved.filter((post) => post.category === category);
   },
-
-  // ── UPDATE ────────────────────────────────────────────────────────────────────
 
   async updatePost(id: string, updates: Partial<Post>): Promise<void> {
-    await updateDoc(doc(postsCollection, id), {
-      ...updates,
-      updatedAt: serverTimestamp(),
-    });
+    const safeUpdates = { ...updates };
+    delete safeUpdates.id;
+    delete safeUpdates.createdAt;
+    delete safeUpdates.serviceProviderId;
+    const { error } = await supabase.from("posts").update({
+      ...safeUpdates,
+      updatedAt: new Date().toISOString(),
+    }).eq("id", id);
+    if (error) throw error;
   },
 
-  async approvePost(postId: string): Promise<void> {
-    await updateDoc(doc(postsCollection, postId), {
-      status: 'approved',
-      rejectionReason: '',
-      updatedAt: serverTimestamp(),
-    });
+  approvePost(postId: string): Promise<void> {
+    return this.updatePost(postId, { status: "approved", rejectionReason: "" });
   },
 
-  async rejectPost(postId: string, reason: string): Promise<void> {
-    await updateDoc(doc(postsCollection, postId), {
-      status: 'rejected',
-      rejectionReason: reason,
-      updatedAt: serverTimestamp(),
-    });
+  rejectPost(postId: string, reason: string): Promise<void> {
+    return this.updatePost(postId, { status: "rejected", rejectionReason: reason });
   },
 
   async updatePostAndResubmit(postId: string, updates: Partial<Post>): Promise<void> {
-    await updateDoc(doc(postsCollection, postId), {
+    await this.updatePost(postId, {
       ...updates,
-      images: [],
-      pdf: '',
-      status: 'pending',
-      rejectionReason: '',
-      updatedAt: serverTimestamp(),
+      status: "pending",
+      rejectionReason: "",
     });
   },
 
-  // ── DELETE ────────────────────────────────────────────────────────────────────
-
   async deletePost(id: string): Promise<void> {
-    await deleteDoc(doc(postsCollection, id));
+    const { error } = await supabase.from("posts").delete().eq("id", id);
+    if (error) throw error;
+  },
+
+  subscribeToPosts(
+    channelName: string,
+    filter: string | undefined,
+    selectPosts: (posts: Post[]) => Post[],
+    callback: (posts: Post[]) => void,
+    onError?: (error: Error) => void
+  ): Unsubscribe {
+    let active = true;
+    const channel = supabase.channel(channelName).on("postgres_changes", {
+      event: "*",
+      schema: "public",
+      table: "posts",
+      ...(filter ? { filter } : {}),
+    }, () => {
+      void this.getAllPosts().then((posts) => {
+        if (active) callback(selectPosts(posts));
+      }).catch((error: Error) => {
+        if (active) onError?.(error);
+      });
+    }).subscribe((status, error) => {
+      if (status === "CHANNEL_ERROR" && error) onError?.(error);
+    });
+
+    void this.getAllPosts().then((posts) => {
+      if (active) callback(selectPosts(posts));
+    }).catch((error: Error) => {
+      if (active) onError?.(error);
+    });
+    return () => {
+      active = false;
+      void supabase.removeChannel(channel);
+    };
   },
 };

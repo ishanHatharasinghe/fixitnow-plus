@@ -12,8 +12,7 @@
  */
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { collection, onSnapshot } from "firebase/firestore";
-import { db } from "../firebase";
+import { bookingService } from "../services/bookingService";
 import {
   Calendar,
   TrendingUp,
@@ -469,32 +468,9 @@ const AdminBookingsOverview: React.FC = () => {
 
   useEffect(() => {
     let active = true;
-    const unsubscribe = onSnapshot(
-      collection(db, "bookings"),
-      (snapshot) => {
+    const unsubscribe = bookingService.subscribeToAllBookings(
+      (nextBookings) => {
         if (!active) return;
-        const nextBookings = snapshot.docs.map((bookingDoc) => {
-          const data = bookingDoc.data();
-          return {
-            ...data,
-            id: bookingDoc.id,
-            customerId: data.customerId || "",
-            providerId: data.providerId || "",
-            customerName: data.customerName || "",
-            customerContact: data.customerContact || "",
-            address: data.address || "",
-            homeLocation: data.homeLocation || "",
-            bookingDate: toDateSafe(data.bookingDate),
-            status: data.status || "pending",
-            createdByRole: data.createdByRole || "seeker",
-            createdAt: toDateSafe(data.createdAt),
-            updatedAt: toDateSafe(data.updatedAt),
-            cancellationReason: data.cancellationReason || "",
-            cancelledBy: data.cancelledBy || undefined,
-            declinedReason: data.declinedReason || "",
-          } as Booking;
-        });
-        nextBookings.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
         setBookings(nextBookings);
         setError(null);
         setLoading(false);
@@ -502,7 +478,7 @@ const AdminBookingsOverview: React.FC = () => {
       (reason) => {
         if (!active) return;
         console.error("Error subscribing to appointments:", reason);
-        setError(reason.message || "Failed to load appointments. Check Firestore rules.");
+        setError(reason.message || "Failed to load appointments.");
         setLoading(false);
       }
     );

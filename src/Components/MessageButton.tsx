@@ -1,11 +1,4 @@
-/**
- * MessageButton.tsx (FIXED)
- *
- * Key fixes:
- * 1. Uses MessagingContext.startConversation() so role is always valid.
- * 2. Stores conversationId locally — does NOT gate the modal on
- *    `currentConversation` from context (avoids React state timing race).
- */
+
 
 import React, { useState } from 'react';
 import { MessageSquare } from 'lucide-react';
@@ -14,7 +7,6 @@ import { useMessaging } from '../contexts/MessagingContext';
 import type { ConversationParticipant } from '../services/messagingService';
 import { messagingService } from '../services/messagingService';
 import { userService } from '../services/userService';
-import DirectChatModal from './DirectChatModal';
 
 interface MessageButtonProps {
   serviceProviderId: string;
@@ -36,9 +28,6 @@ const MessageButton: React.FC<MessageButtonProps> = ({
   const { currentUser } = useAuth();
   const { selectConversation } = useMessaging();
 
-  const [showDirectChat, setShowDirectChat] = useState(false);
-  // Store conversationId locally — do NOT depend on context timing
-  const [conversationId, setConversationId] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>('');
 
@@ -63,7 +52,7 @@ const MessageButton: React.FC<MessageButtonProps> = ({
         role: serviceProviderRole,
       };
 
-      // Build current user data — Firestore profile first, Auth fallback
+      // Build current user data — Supabase profile first, Auth fallback
       let currentUserData: ConversationParticipant;
       try {
         const profile = await userService.getUser(currentUser.uid);
@@ -93,12 +82,11 @@ const MessageButton: React.FC<MessageButtonProps> = ({
         otherUserData
       );
 
-      // Pre-load into context so MessagingUI / DirectChatModal have it ready
+      // Pre-load into context so MessagingUI has it ready
       await selectConversation(convId);
-
-      // Store ID locally and open the modal
-      setConversationId(convId);
-      setShowDirectChat(true);
+      window.dispatchEvent(new CustomEvent("fixitnow:open-conversation", {
+        detail: { conversationId: convId },
+      }));
     } catch (err) {
       console.error('[MessageButton] Error:', err);
       setError('Failed to start conversation. Please try again.');
@@ -138,17 +126,6 @@ const MessageButton: React.FC<MessageButtonProps> = ({
         </div>
       )}
 
-      {/* Gate only on local conversationId — not on context timing */}
-      {showDirectChat && conversationId && (
-        <DirectChatModal
-          isOpen={showDirectChat}
-          onClose={() => {
-            setShowDirectChat(false);
-            setConversationId('');
-          }}
-          conversationId={conversationId}
-        />
-      )}
     </>
   );
 };

@@ -29,8 +29,8 @@ import {
   FileText,
   CalendarDays,
 } from "lucide-react";
-import { collection, doc, updateDoc, serverTimestamp, onSnapshot } from "firebase/firestore";
-import { db } from "../firebase";
+import { supabase } from "../lib/supabase";
+import { postService } from "../services/postService";
 import AdminPostManagement from "./AdminPostManagement";
 import { notificationService } from "../services/notificationService";
 import AdminBookingsOverview from "./AdminBookingsOverview";
@@ -40,6 +40,13 @@ import { adminService } from "../services/adminService";
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 type Section = "overview" | "providers" | "customers" | "posts" | "approval" | "bookings";
+const ADMIN_SECTIONS: Section[] = ["overview", "providers", "customers", "posts", "approval", "bookings"];
+const ADMIN_SECTION_STORAGE_KEY = "admin-dashboard-section";
+
+const getInitialAdminSection = (): Section => {
+  const savedSection = window.sessionStorage.getItem(ADMIN_SECTION_STORAGE_KEY);
+  return ADMIN_SECTIONS.find((candidate) => candidate === savedSection) || "overview";
+};
 
 export interface Post {
   id: string;
@@ -73,6 +80,10 @@ export interface Post {
   pdf?: string;
   status: "pending" | "approved" | "rejected" | "draft";
   serviceProviderId: string;
+  providerDisplayName?: string;
+  providerEmail?: string;
+  providerPhoneNumber?: string;
+  providerProfilePicture?: string;
   createdAt: Date;
   updatedAt: Date;
   rejectionReason?: string;
@@ -90,6 +101,7 @@ export interface UserProfile {
   phoneNumber?: string;
   address?: any;
   profilePicture?: string;
+  photoURL?: string;
   idFrontImage?: string;
   idBackImage?: string;
   idType?: string;
@@ -103,16 +115,66 @@ export interface UserProfile {
   updatedAt: Date;
 }
 
+const getUserInitials = (user: UserProfile): string => {
+  const name = [user.firstName, user.lastName].filter(Boolean).join(" ") || user.displayName;
+  return name
+    ? name.split(" ").map((part) => part[0]).join("").toUpperCase()
+    : user.email.slice(0, 2).toUpperCase() || "U";
+};
+
+const UserAvatar = ({ user, className = "" }: { user: UserProfile; className?: string }) => {
+  const imageUrl = user.profilePicture || user.photoURL;
+  return (
+    <div className={`relative w-9 h-9 rounded-full bg-gradient-to-br from-[#0072D1] to-blue-400 flex items-center justify-center text-white text-xs font-black flex-shrink-0 ${className}`}>
+      <span>{getUserInitials(user)}</span>
+      {imageUrl && (
+        <img
+          src={imageUrl}
+          alt=""
+          loading="lazy"
+          className="absolute inset-0 h-full w-full rounded-full object-cover"
+          onError={(event) => { event.currentTarget.style.display = "none"; }}
+        />
+      )}
+    </div>
+  );
+};
+
+const PostProviderAvatar = ({
+  post,
+  sizeClass = "w-9 h-9",
+  className = "",
+}: {
+  post: Post;
+  sizeClass?: string;
+  className?: string;
+}) => {
+  const name = post.providerDisplayName || post.ownerName || "Service Provider";
+  const initials = name.split(" ").map((part) => part[0]).join("").toUpperCase().slice(0, 2) || "SP";
+  return (
+    <div className={`relative ${sizeClass} flex-shrink-0 overflow-hidden rounded-full bg-[#0072D1] flex items-center justify-center text-white text-xs font-black ${className}`}>
+      <span>{initials}</span>
+      {post.providerProfilePicture && (
+        <img
+          src={post.providerProfilePicture}
+          alt=""
+          loading="lazy"
+          className="absolute inset-0 h-full w-full rounded-full object-cover"
+          onError={(event) => { event.currentTarget.style.display = "none"; }}
+        />
+      )}
+    </div>
+  );
+};
+
 // ─── KEY FIX: bulletproof date converter ─────────────────────────────────────
-// Handles: Firestore Timestamp, JS Date, ISO string, number (ms), null/undefined
+// Handles: JS Date, ISO string, number (ms), null/undefined
 function toDateSafe(value: any): Date {
   if (!value) return new Date(0);
-  // Firestore Timestamp object
   if (typeof value?.toDate === "function") {
     try { return value.toDate(); } catch { return new Date(0); }
   }
   if (value instanceof Date) return isNaN(value.getTime()) ? new Date(0) : value;
-  // Firestore Timestamp stored as plain object { seconds, nanoseconds }
   if (typeof value === "object" && typeof value.seconds === "number") {
     return new Date(value.seconds * 1000);
   }
@@ -986,9 +1048,6 @@ const ProviderManagement = ({
                   </tr>
                 ) : (
                   sortedProviders.map((u, i) => {
-                    const initials = u.displayName
-                      ? u.displayName.split(" ").map((n: string) => n[0]).join("").toUpperCase()
-                      : u.email.substring(0, 2).toUpperCase();
                     const joinDate = toDateSafe(u.createdAt).toLocaleDateString();
                     const isBadgeNew = u.isAdminViewed === false;
 
@@ -1000,9 +1059,7 @@ const ProviderManagement = ({
                         <td className="px-5 py-4">
                           <div className="flex items-center gap-3">
                             <div className="relative">
-                              <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#0072D1] to-blue-400 flex items-center justify-center text-white text-xs font-black flex-shrink-0 group-hover:scale-105 transition-transform">
-                                {initials}
-                              </div>
+                              <UserAvatar user={u} className="group-hover:scale-105 transition-transform" />
                               {isBadgeNew && (
                                 <div className="absolute top-0 right-0 w-2.5 h-2.5 bg-red-500 rounded-full border-2 border-white" />
                               )}
@@ -1088,9 +1145,6 @@ const ProviderManagement = ({
             <p className="p-6 text-center text-sm text-gray-400">No providers found in this category.</p>
           ) : (
             sortedProviders.map((u) => {
-              const initials = u.displayName
-                ? u.displayName.split(" ").map((n: string) => n[0]).join("").toUpperCase()
-                : u.email.substring(0, 2).toUpperCase();
               const joinDate = toDateSafe(u.createdAt).toLocaleDateString();
               const isBadgeNew = u.isAdminViewed === false;
 
@@ -1099,9 +1153,7 @@ const ProviderManagement = ({
                   <div className="flex items-start justify-between">
                     <div className="flex items-center gap-3">
                       <div className="relative">
-                        <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#0072D1] to-blue-400 flex items-center justify-center text-white text-xs font-black flex-shrink-0">
-                          {initials}
-                        </div>
+                        <UserAvatar user={u} />
                         {isBadgeNew && (
                           <div className="absolute top-0 right-0 w-2.5 h-2.5 bg-red-500 rounded-full border-2 border-white" />
                         )}
@@ -1250,15 +1302,12 @@ const UsersSection = ({
                   <tr><td colSpan={roleFilter === "service_provider" ? 5 : 4} className="px-5 py-10 text-center text-sm text-gray-400 font-medium">No {roleFilter === "service_provider" ? "service providers" : "customers"} found.</td></tr>
                 ) : (
                   filteredUsers.map((u, i) => {
-                    const initials = u.displayName
-                      ? u.displayName.split(" ").map((n: string) => n[0]).join("").toUpperCase()
-                      : u.email.substring(0, 2).toUpperCase();
                     const joinDate = toDateSafe(u.createdAt).toLocaleDateString();
                     return (
                       <tr key={u.uid} className={`border-b border-gray-50 hover:bg-blue-50/30 transition-colors group ${i === filteredUsers.length - 1 ? "border-0" : ""}`}>
                         <td className="px-5 py-4">
                           <div className="flex items-center gap-3">
-                            <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#0072D1] to-blue-400 flex items-center justify-center text-white text-xs font-black flex-shrink-0 group-hover:scale-105 transition-transform">{initials}</div>
+                            <UserAvatar user={u} className="group-hover:scale-105 transition-transform" />
                             <div>
                               <p className="text-sm font-bold text-gray-900">{u.displayName || "User"}</p>
                               <p className="text-xs text-gray-400">{u.uid}</p>
@@ -1337,13 +1386,12 @@ const UsersSection = ({
             <p className="p-6 text-center text-sm text-gray-400">No {roleFilter === "service_provider" ? "service providers" : "customers"} found.</p>
           ) : (
             filteredUsers.map((u) => {
-              const initials = u.displayName ? u.displayName.split(" ").map((n: string) => n[0]).join("").toUpperCase() : u.email.substring(0, 2).toUpperCase();
               const joinDate = toDateSafe(u.createdAt).toLocaleDateString();
               return (
                 <div key={u.uid} className="p-4 flex flex-col gap-3 hover:bg-gray-50 transition-colors">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#0072D1] to-blue-400 flex items-center justify-center text-white text-xs font-black flex-shrink-0">{initials}</div>
+                      <UserAvatar user={u} />
                       <div>
                         <p className="text-sm font-bold text-gray-900">{u.displayName || "User"}</p>
                         <p className="text-xs text-gray-400">{u.email}</p>
@@ -1686,6 +1734,10 @@ const ProviderDetailModal = ({
   const [showApproveConfirm, setShowApproveConfirm] = useState(false);
   const [showRejectConfirm, setShowRejectConfirm]   = useState(false);
   const [actionLoading, setActionLoading]           = useState(false);
+  const [idImageUrls, setIdImageUrls] = useState<{ front: string; back: string }>({ front: "", back: "" });
+  const [idImagesLoading, setIdImagesLoading] = useState(false);
+  const [idImagesError, setIdImagesError] = useState<string | null>(null);
+  const [idImagesReviewed, setIdImagesReviewed] = useState(false);
 
   const verification = provider.verification_status || "pending";
   const joinDate     = toDateSafe(provider.createdAt).toLocaleDateString();
@@ -1697,8 +1749,47 @@ const ProviderDetailModal = ({
   const experienceList = Array.isArray((provider as any).experience) ? (provider as any).experience : [];
   const projectList = Array.isArray((provider as any).projects) ? (provider as any).projects : [];
   const socialLinks = (provider as any).socialLinks || {};
+  const hasBothIdImages = Boolean(idImageUrls.front && idImageUrls.back);
+
+  useEffect(() => {
+    let active = true;
+    const signPrivateImage = async (path?: string) => {
+      if (!path) return "";
+      if (/^https?:\/\//i.test(path)) return path;
+      const { data, error } = await supabase.storage
+        .from("private-verification")
+        .createSignedUrl(path, 60 * 60);
+      if (error) throw error;
+      return data.signedUrl;
+    };
+
+    const loadIdImages = async () => {
+      setIdImagesLoading(true);
+      setIdImagesError(null);
+      try {
+        const [front, back] = await Promise.all([
+          signPrivateImage(provider.idFrontImage),
+          signPrivateImage(provider.idBackImage),
+        ]);
+        if (active) setIdImageUrls({ front, back });
+      } catch (reason) {
+        if (active) {
+          setIdImagesError(reason instanceof Error ? reason.message : "Unable to load ID images.");
+        }
+      } finally {
+        if (active) setIdImagesLoading(false);
+      }
+    };
+
+    void loadIdImages();
+    return () => { active = false; };
+  }, [provider.uid, provider.idFrontImage, provider.idBackImage]);
 
   const handleApproveConfirm = async () => {
+    if (!hasBothIdImages || !idImagesReviewed) {
+      setIdImagesError("Review both ID images before approving this provider.");
+      return;
+    }
     setActionLoading(true);
     try {
       await onApprove();
@@ -1774,6 +1865,42 @@ const ProviderDetailModal = ({
                   <p><span className="font-semibold">ID Number:</span> {formatValueText(provider.idNumber)}</p>
                   <p><span className="font-semibold">ID Front:</span> {formatUploadStatus(provider.idFrontImage)}</p>
                   <p><span className="font-semibold">ID Back:</span> {formatUploadStatus(provider.idBackImage)}</p>
+                  {idImagesLoading && <p className="text-gray-500">Loading private ID images...</p>}
+                  {idImagesError && <p className="text-red-600">{idImagesError}</p>}
+                  <div className="grid grid-cols-2 gap-3 pt-2">
+                    {([
+                      ["Front", idImageUrls.front],
+                      ["Back", idImageUrls.back],
+                    ] as const).map(([label, url]) => (
+                      <div key={label}>
+                        <p className="mb-1 text-xs font-semibold text-gray-500">ID {label}</p>
+                        {url ? (
+                          <a href={url} target="_blank" rel="noreferrer">
+                            <img src={url} alt={`Provider ID ${label}`} className="h-36 w-full rounded-xl border border-gray-200 object-contain bg-gray-100" />
+                          </a>
+                        ) : (
+                          <div className="flex h-36 items-center justify-center rounded-xl border border-dashed border-gray-300 bg-gray-50 text-xs text-gray-400">
+                            Not uploaded
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                  {hasBothIdImages ? (
+                    <label className="mt-3 flex cursor-pointer items-start gap-2 text-xs text-gray-700">
+                      <input
+                        type="checkbox"
+                        checked={idImagesReviewed}
+                        onChange={(event) => setIdImagesReviewed(event.target.checked)}
+                        className="mt-0.5 accent-[#0072D1]"
+                      />
+                      <span>I reviewed both ID images and verified the identity details.</span>
+                    </label>
+                  ) : (
+                    <p className="mt-3 text-xs font-semibold text-amber-700">
+                      Both ID images must be available before this provider can be approved.
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
@@ -1852,7 +1979,7 @@ const ProviderDetailModal = ({
             {verification !== "approved" && (
               <button
                 onClick={() => setShowApproveConfirm(true)}
-                disabled={actionLoading}
+                disabled={actionLoading || !hasBothIdImages || !idImagesReviewed}
                 className="w-full sm:w-auto px-5 py-3 rounded-full bg-[#0072D1] text-white font-bold hover:bg-black transition-colors disabled:opacity-50"
               >
                 Approve
@@ -1875,7 +2002,7 @@ const ProviderDetailModal = ({
         onClose={() => !actionLoading && setShowApproveConfirm(false)}
         onConfirm={handleApproveConfirm}
         title="Confirm Approval"
-        message="Are you sure you want to approve this provider account? This will activate their profile and allow them to post."
+        message="You reviewed both ID images. Are you sure you want to approve this provider account?"
         confirmLabel="Confirm Approve"
         confirmColor="bg-[#0072D1]"
         loading={actionLoading}
@@ -1969,6 +2096,14 @@ const PostDetailModal = ({
               <p className="text-sm text-gray-600 leading-relaxed">{p.description || "No description provided"}</p>
             </div>
             <div className="flex-1 min-w-0">
+              <div className="mb-4 flex items-center gap-3 rounded-xl border border-blue-100 bg-blue-50/50 p-3">
+                <PostProviderAvatar post={p} sizeClass="w-12 h-12" />
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-bold text-gray-900">{p.providerDisplayName || p.ownerName || "Service Provider"}</p>
+                  <p className="truncate text-xs text-gray-600">{p.providerEmail || p.email || "Email unavailable"}</p>
+                  <p className="truncate text-xs text-gray-600">{p.providerPhoneNumber || p.mobile || "Phone unavailable"}</p>
+                </div>
+              </div>
               <div className="space-y-2">
                 {infoRows.map(({ label, value }) => (
                   <p key={label} className="text-sm text-gray-800 leading-snug">
@@ -2035,10 +2170,11 @@ const PostsTable = ({
               <td className="px-5 py-4 text-sm font-bold text-gray-700">{p.id}</td>
               <td className="px-5 py-4">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-full bg-[#0072D1] flex items-center justify-center text-white text-xs font-black flex-shrink-0">
-                    {p.ownerName?.split(" ").map((n: string) => n[0]).join("").toUpperCase().substring(0, 2) || "SP"}
+                  <PostProviderAvatar post={p} sizeClass="w-8 h-8" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-gray-900">{p.providerDisplayName || p.ownerName || "Service Provider"}</p>
+                    <p className="text-[10px] text-gray-400">{p.providerEmail || p.email} · {p.providerPhoneNumber || p.mobile}</p>
                   </div>
-                  <span className="text-sm font-bold text-gray-900">{p.ownerName || "Service Provider"}</span>
                 </div>
               </td>
               <td className="px-5 py-4">
@@ -2061,10 +2197,11 @@ const PostsTable = ({
             <Badge status={p.status.toUpperCase()} />
           </div>
           <div className="flex items-center gap-2 mb-1">
-            <div className="w-7 h-7 rounded-full bg-[#0072D1] flex items-center justify-center text-white text-xs font-black flex-shrink-0">
-              {p.ownerName?.split(" ").map((n: string) => n[0]).join("").toUpperCase().substring(0, 2) || "SP"}
+            <PostProviderAvatar post={p} sizeClass="w-7 h-7" />
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-gray-900">{p.providerDisplayName || p.ownerName || "Service Provider"}</p>
+              <p className="text-[10px] text-gray-400">{p.providerEmail || p.email} · {p.providerPhoneNumber || p.mobile}</p>
             </div>
-            <span className="text-sm font-bold text-gray-900">{p.ownerName || "Service Provider"}</span>
           </div>
           <div className="flex items-center justify-between mt-2">
             <span className="text-xs text-gray-400">{p.category} · {toDateSafe(p.createdAt).toLocaleDateString()}</span>
@@ -2180,7 +2317,7 @@ const PostManagement = ({ posts, loading }: { posts: Post[]; loading: boolean })
         </div>
       </div>
       {selectedId && selectedPost && (
-        <PostDetailModal postId={selectedId} postData={selectedPost} postStatus={selectedPost.status} onClose={() => setSelectedId(null)} onApprove={() => {}} onDecline={() => {}} viewOnly={selectedPost.status !== "pending"} />
+        <PostDetailModal postId={selectedId} postData={selectedPost} postStatus={selectedPost.status} onClose={() => setSelectedId(null)} onApprove={() => {}} onDecline={() => {}} viewOnly />
       )}
     </>
   );
@@ -2188,7 +2325,15 @@ const PostManagement = ({ posts, loading }: { posts: Post[]; loading: boolean })
 
 // ─── Approval Section ─────────────────────────────────────────────────────────
 
-const Approval = ({ posts, loading }: { posts: Post[]; loading: boolean }) => {
+const Approval = ({
+  posts,
+  loading,
+  onPostUpdated,
+}: {
+  posts: Post[];
+  loading: boolean;
+  onPostUpdated: (postId: string, status: Post["status"], rejectionReason?: string) => void;
+}) => {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
   const [showRejectModal, setShowRejectModal] = useState(false);
@@ -2218,11 +2363,8 @@ const Approval = ({ posts, loading }: { posts: Post[]; loading: boolean }) => {
       setActionLoading(true);
       
       // Step 1: Update post status
-      await updateDoc(doc(db, "posts", selectedId), {
-        status: "approved",
-        rejectionReason: "",
-        updatedAt: serverTimestamp(),
-      });
+      await postService.approvePost(selectedId);
+      onPostUpdated(selectedId, "approved");
       
       // Step 2: Send approval notification to the post owner
       if (selectedPost?.serviceProviderId) {
@@ -2263,11 +2405,8 @@ const Approval = ({ posts, loading }: { posts: Post[]; loading: boolean }) => {
       setActionLoading(true);
       
       // Step 1: Update post status
-      await updateDoc(doc(db, "posts", pendingRejectId), {
-        status: "rejected",
-        rejectionReason: rejectionReason.trim(),
-        updatedAt: serverTimestamp(),
-      });
+      await postService.rejectPost(pendingRejectId, rejectionReason.trim());
+      onPostUpdated(pendingRejectId, "rejected", rejectionReason.trim());
       
       // Step 2: Send rejection notification to the post owner
       if (targetPost?.serviceProviderId) {
@@ -2404,7 +2543,7 @@ const Approval = ({ posts, loading }: { posts: Post[]; loading: boolean }) => {
 // ─── Root Dashboard ───────────────────────────────────────────────────────────
 
 const AdminDashboard: React.FC = () => {
-  const [section, setSection] = useState<Section>("overview");
+  const [section, setSection] = useState<Section>(getInitialAdminSection);
   const [sidebarOpen, setSidebar] = useState(false);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
@@ -2412,76 +2551,118 @@ const AdminDashboard: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [subscriptionAttempt, setSubscriptionAttempt] = useState(0);
+  const refreshDashboardRef = useRef<(() => Promise<void>) | null>(null);
+
+  const handlePostUpdated = (postId: string, status: Post["status"], rejectionReason?: string) => {
+    setPosts((currentPosts) => currentPosts.map((post) => post.id === postId
+      ? { ...post, status, rejectionReason, updatedAt: new Date() }
+      : post));
+    void refreshDashboardRef.current?.();
+  };
+
+  useEffect(() => {
+    window.sessionStorage.setItem(ADMIN_SECTION_STORAGE_KEY, section);
+  }, [section]);
 
   useEffect(() => {
     let active = true;
     let failed = false;
-    let usersLoaded = false;
-    let postsLoaded = false;
-    let unsubscribeUsers = () => {};
-    let unsubscribePosts = () => {};
+    let refreshSequence = 0;
+    let refreshTimer: number | null = null;
+    let unsubscribeDashboard = () => {};
 
     const handleError = (reason: Error) => {
       if (!active || failed) return;
       failed = true;
       console.error("Dashboard subscription error:", reason);
-      unsubscribeUsers();
-      unsubscribePosts();
-      setError(reason.message || "Failed to load dashboard data. Check Firestore rules.");
+      unsubscribeDashboard();
+      setError(reason.message || "Failed to load dashboard data.");
       setLoading(false);
     };
 
-    try {
-      unsubscribeUsers = onSnapshot(
-        collection(db, "users"),
-        (snapshot) => {
-          if (!active || failed) return;
-          setUsers(snapshot.docs.map((userDoc) => {
-            const data = userDoc.data();
-            return {
-              ...data,
-              uid: userDoc.id,
-              email: data.email || "",
-              role: data.role || "",
-              displayName: data.displayName || data.email || "",
-              createdAt: toDateSafe(data.createdAt),
-              updatedAt: toDateSafe(data.updatedAt),
-            } as UserProfile;
-          }));
-          usersLoaded = true;
-          if (postsLoaded) setLoading(false);
-        },
-        handleError
-      );
+    const refresh = async () => {
+      const requestSequence = ++refreshSequence;
+      try {
+        const [profileResult, privateResult, postResult] = await Promise.all([
+          supabase.from("profiles").select("*"),
+          supabase.from("profile_private").select("id,email,nic,idNumber,idType,idFrontImage,idBackImage"),
+          supabase.from("posts").select("*").order("createdAt", { ascending: false }),
+        ]);
+        if (profileResult.error) throw profileResult.error;
+        if (privateResult.error) throw privateResult.error;
+        if (postResult.error) throw postResult.error;
+        if (!active || failed || requestSequence !== refreshSequence) return;
 
-      unsubscribePosts = onSnapshot(
-        collection(db, "posts"),
-        (snapshot) => {
-          if (!active || failed) return;
-          const currentPosts = snapshot.docs.map((postDoc) => {
-            const data = postDoc.data();
-            return {
-              ...data,
-              id: postDoc.id,
-              createdAt: toDateSafe(data.createdAt),
-              updatedAt: toDateSafe(data.updatedAt),
-            } as Post;
-          });
-          currentPosts.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-          setPosts(currentPosts);
-          postsLoaded = true;
-          if (usersLoaded) setLoading(false);
-        },
-        handleError
-      );
-    } catch (reason) {
-      handleError(reason instanceof Error ? reason : new Error("Failed to subscribe to dashboard data."));
-    }
+        const privateProfiles = new Map((privateResult.data ?? []).map((profile) => [profile.id, profile]));
+        const profilesById = new Map((profileResult.data ?? []).map((profile) => [profile.id, profile]));
+        setUsers((profileResult.data ?? []).map((profile) => ({
+          ...profile,
+          uid: profile.id,
+          ...privateProfiles.get(profile.id),
+          email: privateProfiles.get(profile.id)?.email || "",
+          role: profile.role || "",
+          displayName: profile.displayName || "",
+          profilePicture: profile.profilePicture || profile.photoURL || "",
+          photoURL: profile.photoURL || profile.profilePicture || "",
+          createdAt: toDateSafe(profile.createdAt),
+          updatedAt: toDateSafe(profile.updatedAt),
+        } as UserProfile)));
+        setPosts((postResult.data ?? []).map((post) => {
+          const provider = profilesById.get(post.serviceProviderId);
+          const privateProvider = privateProfiles.get(post.serviceProviderId);
+          const providerEmail = privateProvider?.email || post.email || "";
+          const providerPhoneNumber = provider?.phoneNumber || post.mobile || "";
+          const providerDisplayName = provider?.displayName || post.ownerName || "";
+          return {
+            ...post,
+            ownerName: providerDisplayName,
+            email: providerEmail,
+            mobile: providerPhoneNumber,
+            providerDisplayName,
+            providerEmail,
+            providerPhoneNumber,
+            providerProfilePicture: provider?.profilePicture || provider?.photoURL || "",
+            createdAt: toDateSafe(post.createdAt),
+            updatedAt: toDateSafe(post.updatedAt),
+          } as Post;
+        }));
+        setError(null);
+        setLoading(false);
+      } catch (reason) {
+        if (requestSequence !== refreshSequence) return;
+        handleError(reason instanceof Error ? reason : new Error("Failed to load dashboard data."));
+      }
+    };
+    refreshDashboardRef.current = refresh;
+
+    const scheduleRefresh = () => {
+      if (refreshTimer !== null) window.clearTimeout(refreshTimer);
+      refreshTimer = window.setTimeout(() => {
+        refreshTimer = null;
+        void refresh();
+      }, 150);
+    };
+
+    const channel = supabase.channel(`admin-dashboard:${crypto.randomUUID()}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "profiles" }, scheduleRefresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "profile_private" }, scheduleRefresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "posts" }, scheduleRefresh)
+      .subscribe((status, reason) => {
+        if (status === "SUBSCRIBED") {
+          void refresh();
+          return;
+        }
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          handleError(reason || new Error(`Dashboard subscription ${status.toLowerCase()}.`));
+        }
+      });
+    unsubscribeDashboard = () => { void supabase.removeChannel(channel); };
 
     return () => {
       active = false;
-      unsubscribeUsers();
-      unsubscribePosts();
+      if (refreshTimer !== null) window.clearTimeout(refreshTimer);
+      if (refreshDashboardRef.current === refresh) refreshDashboardRef.current = null;
+      unsubscribeDashboard();
     };
   }, [subscriptionAttempt]);
 
@@ -2567,26 +2748,27 @@ const AdminDashboard: React.FC = () => {
                 onApprove={async () => {
                   try {
                     await adminService.approveProvider(liveSelectedProvider.uid, 'admin', 'Admin');
-                    await notificationService.createProviderVerifiedNotification(
-                      liveSelectedProvider.uid,
-                      liveSelectedProvider.displayName || liveSelectedProvider.email || 'Provider'
-                    );
+                    setUsers((currentUsers) => currentUsers.map((user) => user.uid === liveSelectedProvider.uid
+                      ? { ...user, verification_status: "approved", isVerified: true, updatedAt: new Date() }
+                      : user));
+                    void refreshDashboardRef.current?.();
                     handleProviderModalClose();
                   } catch (err) {
                     console.error(err);
+                    void refreshDashboardRef.current?.();
                   }
                 }}
                 onReject={async (reason: string) => {
                   try {
                     await adminService.rejectProvider(liveSelectedProvider.uid, 'admin', 'Admin', reason);
-                    await notificationService.createProviderRejectedNotification(
-                      liveSelectedProvider.uid,
-                      liveSelectedProvider.displayName || liveSelectedProvider.email || 'Provider',
-                      reason
-                    );
+                    setUsers((currentUsers) => currentUsers.map((user) => user.uid === liveSelectedProvider.uid
+                      ? { ...user, verification_status: "rejected", isVerified: false, updatedAt: new Date() }
+                      : user));
+                    void refreshDashboardRef.current?.();
                     handleProviderModalClose();
                   } catch (err) {
                     console.error(err);
+                    void refreshDashboardRef.current?.();
                   }
                 }}
               />
@@ -2604,14 +2786,13 @@ const AdminDashboard: React.FC = () => {
               { label: "Total Customers",    value: totalSeekers.toString(),                    sub: "+8.3% this month", subColor: "text-green-500" },
               { label: "Active This Month",  value: Math.floor(totalSeekers * 0.38).toString(), sub: "+5.2%",            subColor: "text-green-500" },
               { label: "New Sign-ups",       value: Math.floor(totalSeekers * 0.05).toString(), sub: "Last 30 days",     subColor: "text-blue-500" },
-              { label: "Avg. Session Time",  value: "6.4 min",                                  sub: "Goal: > 5 min",    subColor: "text-gray-400" },
             ]}
           />
         );
       case "posts":
         return <PostManagement posts={posts} loading={loading} />;
       case "approval":
-        return <Approval posts={posts} loading={loading} />;
+        return <Approval posts={posts} loading={loading} onPostUpdated={handlePostUpdated} />;
       case "bookings":
         return <AdminBookingsOverview />;
     }

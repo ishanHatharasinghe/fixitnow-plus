@@ -12,7 +12,7 @@ const SetupYourImagePage = () => {
   /**
    * CRITICAL: This is the final submission step.
    * When 'Complete Setup' is clicked, it will:
-   * 1. Call completeSignup() which creates Firebase Auth account + Firestore doc
+   * 1. Call completeSignup() which creates the Supabase Auth account and profile
    * 2. Clear context data
    * 3. Navigate to success screen
    */
@@ -79,7 +79,7 @@ const SetupYourImagePage = () => {
                   <span className="font-semibold text-gray-900">Service Provider</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-gray-600">Firebase Creation:</span>
+                  <span className="text-gray-600">Account creation:</span>
                   <span className="font-semibold text-blue-600">On next step</span>
                 </div>
               </div>

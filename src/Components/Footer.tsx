@@ -7,8 +7,11 @@ import emailjs from '@emailjs/browser';
 
 const Footer = () => {
   const navigate = useNavigate();
-  const { currentUser, userRole, loading } = useAuth();
+  const { currentUser, userProfile, userRole, loading } = useAuth();
   const { showToast } = useToast();
+  const canCreatePost = userRole === "service_provider"
+    && userProfile?.verification_status === "approved"
+    && userProfile.isVerified === true;
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
   const [message, setMessage] = useState("");
   const footerRef = useRef<HTMLElement>(null);
@@ -106,7 +109,7 @@ const Footer = () => {
 
   const serviceLinks = [
     { label: "Find Service", onClick: () => handleNavigation("/browseplace", true) },
-    { label: "Add Post", onClick: () => handleNavigation("/add-post", true) },
+    ...(canCreatePost ? [{ label: "Add Post", onClick: () => handleNavigation("/add-post", true) }] : []),
   ];
 
   const policyLinks = [

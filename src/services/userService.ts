@@ -1,5 +1,6 @@
-import { collection, doc, getDoc, setDoc, updateDoc, onSnapshot, deleteDoc, query, where, getDocs, type Unsubscribe } from 'firebase/firestore';
-import { db } from '../firebase';
+import { supabase } from '../lib/supabase';
+
+type Unsubscribe = () => void;
 
 export interface EducationEntry {
   id?: string;
@@ -123,8 +124,16 @@ export interface PersonalInfo {
   idNumber?: string;    // kept in sync with nic on save
   bio?: string;
   profilePicture?: string;
+  coverImage?: string;
   idFrontImage?: string;
   idBackImage?: string;
+}
+
+interface PrivateVerificationUpdates {
+  idNumber?: string;
+  idType?: string;
+  frontFile?: File;
+  backFile?: File;
 }
 
 export interface ServiceInfo {
@@ -141,79 +150,210 @@ const normalizeSocialLinks = (value: unknown): SocialLinks => {
   return value as SocialLinks;
 };
 
-const usersCollection = collection(db, 'users');
+const getStringAddress = (data: Record<string, unknown>): string => {
+  if (typeof data.address === 'string' && data.address.trim()) return data.address.trim();
 
-const getStringAddress = (data: any): string => {
-  if (typeof data?.address === 'string' && data.address.trim()) return data.address.trim();
-
-  const addressObj = data?.address && typeof data.address === 'object' ? data.address : {};
+  const addressObj = data.address && typeof data.address === 'object'
+    ? data.address as Record<string, unknown>
+    : {};
   const parts = [
-    data?.postalCode || addressObj.postalCode,
-    data?.street || addressObj.street,
-    data?.city || addressObj.city,
-    data?.state || addressObj.state || data?.division || addressObj.division,
-    data?.country || addressObj.country,
-  ].filter(Boolean);
+    data.postalCode ?? addressObj.postalCode,
+    data.street ?? addressObj.street,
+    data.city ?? addressObj.city,
+    data.state ?? addressObj.state ?? data.division ?? addressObj.division,
+    data.country ?? addressObj.country,
+  ].filter((part): part is string => typeof part === 'string' && Boolean(part.trim()));
 
-  return parts.join(', ');
+  return parts.map((part) => part.trim()).join(', ');
 };
 
-const getServiceList = (data: any): string[] => {
-  const list = data?.availableServices ?? data?.services ?? [];
-  if (Array.isArray(list)) return list;
+const getServiceList = (data: Record<string, unknown>): string[] => {
+  const list = data.availableServices ?? data.services ?? [];
+  if (Array.isArray(list)) return list.filter((item): item is string => typeof item === 'string');
   return [];
 };
 
+const getString = (value: unknown): string => typeof value === 'string' ? value : '';
+
+const getAddressField = (data: Record<string, unknown>, field: string): string => {
+  const address = data.address && typeof data.address === 'object'
+    ? data.address as Record<string, unknown>
+    : {};
+  return getString(data[field]) || getString(address[field]);
+};
+
+const toDate = (value: unknown): Date => {
+  const date = value instanceof Date
+    ? value
+    : new Date(typeof value === 'string' || typeof value === 'number' ? value : Date.now());
+  return Number.isNaN(date.getTime()) ? new Date() : date;
+};
+
+async function requireCurrentUser(uid: string): Promise<{ id: string; email?: string }> {
+  const { data: { user }, error } = await supabase.auth.getUser();
+  if (error) throw error;
+  if (!user || user.id !== uid) throw new Error('Sign in to your own account before uploading files.');
+  return user;
+}
+
+function safeFileName(file: File): string {
+  return (file.name || 'upload').replace(/[^a-zA-Z0-9._-]/g, '-').toLowerCase();
+}
+
+async function uploadPrivateVerificationFile(
+  uid: string,
+  side: 'front' | 'back',
+  file: File
+): Promise<string> {
+  const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+  if (!allowedTypes.includes(file.type)) {
+    throw new Error('ID images must be JPEG, PNG, WebP, or GIF files.');
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    throw new Error('Each ID image must be 10 MB or smaller.');
+  }
+
+  const path = `${uid}/verification/${side}-${Date.now()}-${crypto.randomUUID()}-${safeFileName(file)}`;
+  const { error } = await supabase.storage.from('private-verification').upload(path, file, {
+    cacheControl: '3600',
+    upsert: false,
+  });
+  if (error) throw error;
+  return path;
+}
+
+async function getPrivateFileUrl(path?: string | null): Promise<string> {
+  if (!path) return '';
+  if (/^https?:\/\//i.test(path)) return path;
+  const { data, error } = await supabase.storage
+    .from('private-verification')
+    .createSignedUrl(path, 60 * 60);
+  if (error) throw error;
+  return data.signedUrl;
+}
+
 export const userService = {
-  // Create a new user
-  async createUser(userData: Omit<UserProfile, 'createdAt' | 'updatedAt'>): Promise<void> {
-    const userRef = doc(usersCollection, userData.uid);
-    const now = new Date();
-    
-    await setDoc(userRef, {
-      ...userData,
-      createdAt: now,
-      updatedAt: now
+  async uploadPublicMedia(uid: string, file: File, folder: string): Promise<string> {
+    await requireCurrentUser(uid);
+    if (file.size > 10 * 1024 * 1024) throw new Error('Files must be 10 MB or smaller.');
+    const safeFolder = folder.replace(/[^a-zA-Z0-9_-]/g, '-');
+    const path = `${uid}/${safeFolder}/${Date.now()}-${crypto.randomUUID()}-${safeFileName(file)}`;
+    const { error } = await supabase.storage.from('public-media').upload(path, file, {
+      cacheControl: '3600',
+      upsert: false,
     });
+    if (error) throw error;
+    return supabase.storage.from('public-media').getPublicUrl(path).data.publicUrl;
   },
 
-  // Get user by ID
-  async getUser(uid: string): Promise<UserProfile | null> {
-    const userRef = doc(usersCollection, uid);
-    const userSnap = await getDoc(userRef);
-    
-    if (userSnap.exists()) {
-      const data = userSnap.data();
-      console.log('[userService.getUser] raw Firestore data:', data);
-      return {
-        ...data,
-        uid: userSnap.id,
-        createdAt: data.createdAt?.toDate?.() ?? new Date(),
-        updatedAt: data.updatedAt?.toDate?.() ?? new Date(),
-        nic: data.nic || data.idNumber || '',
-        availableServices: getServiceList(data),
-        services: getServiceList(data),
-        education: normalizeArray<EducationEntry>(data.education),
-        certifications: normalizeArray<CertificationEntry>(data.certifications),
-        experience: normalizeArray<ExperienceEntry>(data.experience),
-        projects: normalizeArray<ProjectEntry>(data.projects),
-        socialLinks: normalizeSocialLinks(data.socialLinks),
-        displayName: data.displayName || [data.firstName, data.lastName].filter(Boolean).join(' ') || '',
-        address: getStringAddress(data),
-        country: data.country || (data.address && typeof data.address === 'object' ? data.address.country : '') || '',
-        city: data.city || (data.address && typeof data.address === 'object' ? data.address.city : '') || '',
-        division: data.division || data.state || (data.address && typeof data.address === 'object' ? data.address.state : '') || '',
-        postalCode: data.postalCode || (data.address && typeof data.address === 'object' ? data.address.postalCode : '') || '',
-        street: data.street || (data.address && typeof data.address === 'object' ? data.address.street : '') || '',
-        state: data.state || data.division || (data.address && typeof data.address === 'object' ? data.address.state : '') || '',
-      } as UserProfile;
+  async uploadPrivateVerificationImage(uid: string, side: 'front' | 'back', file: File): Promise<string> {
+    await requireCurrentUser(uid);
+    return uploadPrivateVerificationFile(uid, side, file);
+  },
+
+  async savePrivateVerificationInfo(uid: string, updates: PrivateVerificationUpdates): Promise<void> {
+    const user = await requireCurrentUser(uid);
+    const { data: existing, error: existingError } = await supabase.from('profile_private')
+      .select('nic,idNumber,idType,idFrontImage,idBackImage')
+      .eq('id', uid)
+      .maybeSingle();
+    if (existingError) throw existingError;
+
+    const uploadedPaths: string[] = [];
+    try {
+      const idFrontImage = updates.frontFile
+        ? await uploadPrivateVerificationFile(uid, 'front', updates.frontFile)
+        : existing?.idFrontImage || '';
+      if (updates.frontFile) uploadedPaths.push(idFrontImage);
+
+      const idBackImage = updates.backFile
+        ? await uploadPrivateVerificationFile(uid, 'back', updates.backFile)
+        : existing?.idBackImage || '';
+      if (updates.backFile) uploadedPaths.push(idBackImage);
+
+      const { error } = await supabase.from('profile_private').upsert({
+        id: uid,
+        email: user.email || '',
+        nic: updates.idNumber ?? existing?.nic ?? '',
+        idNumber: updates.idNumber ?? existing?.idNumber ?? '',
+        idType: updates.idType ?? existing?.idType ?? '',
+        idFrontImage,
+        idBackImage,
+        updatedAt: new Date().toISOString(),
+      }, { onConflict: 'id' });
+      if (error) throw error;
+    } catch (error: unknown) {
+      if (uploadedPaths.length) {
+        try {
+          const { error: cleanupError } = await supabase.storage
+            .from('private-verification')
+            .remove(uploadedPaths);
+          if (cleanupError) console.error('Could not clean up failed verification uploads:', cleanupError);
+        } catch (cleanupError: unknown) {
+          console.error('Could not clean up failed verification uploads:', cleanupError);
+        }
+      }
+      throw error;
     }
-    return null;
+  },
+
+  // Create a new user
+  async createUser(userData: Omit<UserProfile, 'createdAt' | 'updatedAt'>): Promise<void> {
+    const {
+      uid, email, idNumber, idType, nic, idFrontImage, idBackImage, ...profile
+    } = userData;
+    const { error: profileError } = await supabase.from('profiles').upsert({
+      ...profile,
+      id: uid,
+      updatedAt: new Date().toISOString(),
+    });
+    if (profileError) throw profileError;
+    const { error: privateError } = await supabase.from('profile_private').upsert({
+      id: uid,
+      email,
+      idNumber: idNumber || nic || '',
+      nic: nic || idNumber || '',
+      idType: idType || '',
+      idFrontImage: idFrontImage || '',
+      idBackImage: idBackImage || '',
+      updatedAt: new Date().toISOString(),
+    });
+    if (privateError) throw privateError;
+  },
+
+  async getPublicUser(uid: string): Promise<UserProfile | null> {
+    const { data, error } = await supabase.from('profiles').select('*').eq('id', uid).maybeSingle();
+    if (error) throw error;
+    if (!data) return null;
+    return this.normalizeUser({ ...data, uid });
+  },
+
+  // Get user by ID, including private identity data only for the signed-in owner.
+  async getUser(uid: string): Promise<UserProfile | null> {
+    const profile = await this.getPublicUser(uid);
+    if (!profile) return null;
+    const { data: { session }, error: authError } = await supabase.auth.getSession();
+    if (authError) throw authError;
+    let signedPrivateData: Record<string, unknown> | null = null;
+    if (session?.user.id === uid) {
+      const { data: privateData, error: privateError } = await supabase
+        .from('profile_private')
+        .select('email,nic,idNumber,idType,idFrontImage,idBackImage')
+        .eq('id', uid)
+        .maybeSingle();
+      if (privateError) throw privateError;
+      signedPrivateData = privateData ? {
+        ...privateData,
+        idFrontImage: await getPrivateFileUrl(privateData.idFrontImage),
+        idBackImage: await getPrivateFileUrl(privateData.idBackImage),
+      } : null;
+    }
+    return this.normalizeUser({ ...profile, ...signedPrivateData, uid });
   },
 
   // Real-time listener — use on Profile and PublicProfile pages so edits from
   // EditProfile are reflected instantly without a manual refresh.
-  // Returns the Firestore unsubscribe function; call it inside useEffect cleanup.
+  // Returns an unsubscribe function; call it inside useEffect cleanup.
   //
   // Usage:
   //   useEffect(() => {
@@ -226,45 +366,57 @@ export const userService = {
     onData: (profile: UserProfile | null) => void,
     onError?: (err: Error) => void
   ): Unsubscribe {
-    const userRef = doc(usersCollection, uid);
-    return onSnapshot(
-      userRef,
-      (snap) => {
-        if (!snap.exists()) { onData(null); return; }
-        const data = snap.data();
-        onData({
-          ...data,
-          uid: snap.id,
-          createdAt:         data.createdAt?.toDate?.()  ?? new Date(),
-          updatedAt:         data.updatedAt?.toDate?.()  ?? new Date(),
-          displayName:       data.displayName || [data.firstName, data.lastName].filter(Boolean).join(' ') || '',
-          firstName:         data.firstName || data.displayName?.split(' ')[0] || '',
-          lastName:          data.lastName || data.displayName?.split(' ').slice(1).join(' ') || '',
-          nic:               data.nic          || data.idNumber   || '',
-          idNumber:          data.idNumber     || data.nic        || '',
-          availableServices: getServiceList(data),
-          services:          getServiceList(data),
-          education:         normalizeArray<EducationEntry>(data.education),
-          certifications:    normalizeArray<CertificationEntry>(data.certifications),
-          experience:        normalizeArray<ExperienceEntry>(data.experience),
-          projects:          normalizeArray<ProjectEntry>(data.projects),
-          socialLinks:       normalizeSocialLinks(data.socialLinks),
-          country:           data.country || (data.address && typeof data.address === 'object' ? data.address.country : '') || '',
-          city:              data.city || (data.address && typeof data.address === 'object' ? data.address.city : '') || '',
-          division:          data.division || data.state || (data.address && typeof data.address === 'object' ? data.address.state : '') || '',
-          postalCode:        data.postalCode || (data.address && typeof data.address === 'object' ? data.address.postalCode : '') || '',
-          street:            data.street || (data.address && typeof data.address === 'object' ? data.address.street : '') || '',
-          state:            data.state || data.division || (data.address && typeof data.address === 'object' ? data.address.state : '') || '',
-          bio:               data.bio          || '',
-          phoneNumber:       data.phoneNumber  || '',
-          address:           getStringAddress(data),
-        } as UserProfile);
-      },
-      (err) => {
-        console.error('[userService.getUserStream] error:', err);
-        onError?.(err);
-      }
-    );
+    let active = true;
+    const loadPublicUser = () => {
+      void this.getPublicUser(uid).then((profile) => {
+        if (active) onData(profile);
+      }).catch((err: Error) => {
+        if (active) onError?.(err);
+      });
+    };
+    const channel = supabase.channel(`profile:${uid}:${crypto.randomUUID()}`)
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'profiles',
+        filter: `id=eq.${uid}`,
+      }, loadPublicUser)
+      .subscribe((status, err) => {
+        if (status === 'CHANNEL_ERROR' && err) onError?.(err);
+      });
+
+    loadPublicUser();
+
+    return () => {
+      active = false;
+      void supabase.removeChannel(channel);
+    };
+  },
+
+  normalizeUser(data: Record<string, unknown>): UserProfile {
+    return {
+      ...data,
+      uid: getString(data.uid) || getString(data.id),
+      createdAt: toDate(data.createdAt),
+      updatedAt: toDate(data.updatedAt),
+      nic: getString(data.nic) || getString(data.idNumber),
+      availableServices: getServiceList(data),
+      services: getServiceList(data),
+      education: normalizeArray<EducationEntry>(data.education),
+      certifications: normalizeArray<CertificationEntry>(data.certifications),
+      experience: normalizeArray<ExperienceEntry>(data.experience),
+      projects: normalizeArray<ProjectEntry>(data.projects),
+      socialLinks: normalizeSocialLinks(data.socialLinks),
+      displayName: getString(data.displayName)
+        || [getString(data.firstName), getString(data.lastName)].filter(Boolean).join(' '),
+      address: getStringAddress(data),
+      country: getString(data.country) || getAddressField(data, 'country'),
+      city: getString(data.city) || getAddressField(data, 'city'),
+      division: getString(data.division) || getString(data.state) || getAddressField(data, 'state'),
+      postalCode: getString(data.postalCode) || getAddressField(data, 'postalCode'),
+      street: getString(data.street) || getAddressField(data, 'street'),
+      state: getString(data.state) || getString(data.division) || getAddressField(data, 'state'),
+    } as UserProfile;
   },
 
   // Update user profile with validation
@@ -272,15 +424,33 @@ export const userService = {
     uid: string,
     updates: Partial<UserProfile>
   ): Promise<void> {
-    const userRef = doc(usersCollection, uid);
-    
-    // Validate that we're not updating critical fields
-    const { email, role, uid: _, createdAt, ...safeUpdates } = updates;
-    
-    await updateDoc(userRef, {
+    const safeUpdates = { ...updates };
+    delete safeUpdates.email;
+    delete safeUpdates.role;
+    delete safeUpdates.uid;
+    delete safeUpdates.createdAt;
+    const { idNumber, idType, nic, idFrontImage, idBackImage } = safeUpdates;
+    delete safeUpdates.idNumber;
+    delete safeUpdates.idType;
+    delete safeUpdates.nic;
+    delete safeUpdates.idFrontImage;
+    delete safeUpdates.idBackImage;
+    const { error } = await supabase.from('profiles').update({
       ...safeUpdates,
-      updatedAt: new Date()
-    });
+      updatedAt: new Date().toISOString(),
+    }).eq('id', uid);
+    if (error) throw error;
+
+    if ([idNumber, idType, nic, idFrontImage, idBackImage].some((value) => value !== undefined)) {
+      const { error: privateError } = await supabase.from('profile_private').update({
+        ...(idNumber !== undefined || nic !== undefined ? { idNumber: idNumber ?? nic, nic: nic ?? idNumber } : {}),
+        ...(idType !== undefined ? { idType } : {}),
+        ...(idFrontImage !== undefined ? { idFrontImage } : {}),
+        ...(idBackImage !== undefined ? { idBackImage } : {}),
+        updatedAt: new Date().toISOString(),
+      }).eq('id', uid);
+      if (privateError) throw privateError;
+    }
   },
 
   // Update personal information with validation
@@ -288,8 +458,6 @@ export const userService = {
     uid: string,
     personalInfo: PersonalInfo
   ): Promise<void> {
-    const userRef = doc(usersCollection, uid);
-    
     // Basic validation
     if (personalInfo.phoneNumber && !/^\d{9}$/.test(personalInfo.phoneNumber.replace(/\s/g, ''))) {
       throw new Error('Phone number must be 9 digits');
@@ -299,8 +467,7 @@ export const userService = {
       throw new Error('NIC must be at least 10 characters');
     }
 
-    // Build the payload, writing BOTH schema variants so Account Setup fields
-    // (firstName, idNumber) and Edit Profile fields (displayName, nic) stay in sync.
+    const { nic, idNumber, idFrontImage, idBackImage, ...publicInfo } = personalInfo;
     const addressPayload = {
       street: personalInfo.street || "",
       city: personalInfo.city || "",
@@ -310,7 +477,7 @@ export const userService = {
     };
 
     const payload: Record<string, unknown> = {
-      ...personalInfo,
+      ...publicInfo,
       street: personalInfo.street || "",
       state: personalInfo.state || personalInfo.division || "",
       address: {
@@ -328,14 +495,22 @@ export const userService = {
     } else if (personalInfo.displayName !== undefined) {
       payload.firstName = personalInfo.displayName;    // fallback if only displayName is available
     }
-    if (personalInfo.nic !== undefined) {
-      payload.idNumber = personalInfo.nic;             // keep Account Setup field current
-    }
-    payload.updatedAt = new Date();
+    payload.updatedAt = new Date().toISOString();
+    const { error } = await supabase.from('profiles').update(payload).eq('id', uid);
+    if (error) throw error;
 
-    // setDoc with merge:true is non-destructive — fields absent from payload are preserved.
-    // This is safe even if the document doesn't exist yet (unlike updateDoc which would throw).
-    await setDoc(userRef, payload, { merge: true });
+    if ([nic, idNumber, idFrontImage, idBackImage].some((value) => value !== undefined)) {
+      const { error: privateError } = await supabase.from('profile_private').update({
+        ...(nic !== undefined || idNumber !== undefined ? {
+          nic: nic ?? idNumber ?? '',
+          idNumber: idNumber ?? nic ?? '',
+        } : {}),
+        ...(idFrontImage !== undefined ? { idFrontImage } : {}),
+        ...(idBackImage !== undefined ? { idBackImage } : {}),
+        updatedAt: new Date().toISOString(),
+      }).eq('id', uid);
+      if (privateError) throw privateError;
+    }
   },
 
   // Update service information
@@ -343,8 +518,6 @@ export const userService = {
     uid: string,
     serviceInfo: ServiceInfo
   ): Promise<void> {
-    const userRef = doc(usersCollection, uid);
-    
     // Validate services array
     if (serviceInfo.availableServices && !Array.isArray(serviceInfo.availableServices)) {
       throw new Error('Available services must be an array');
@@ -352,74 +525,50 @@ export const userService = {
 
     // Write to both field names so Account Setup ("services") and Edit Profile
     // ("availableServices") always reflect the same value.
-    await setDoc(userRef, {
+    const { error } = await supabase.from('profiles').update({
       ...serviceInfo,
       services: serviceInfo.availableServices ?? [],   // keep Account Setup field current
-      updatedAt: new Date()
-    }, { merge: true });
+      updatedAt: new Date().toISOString()
+    }).eq('id', uid);
+    if (error) throw error;
   },
 
   async updateProfileSections(
     uid: string,
     sections: Partial<Pick<UserProfile, 'education' | 'certifications' | 'experience' | 'projects' | 'socialLinks'>>
   ): Promise<void> {
-    const userRef = doc(usersCollection, uid);
-    await setDoc(userRef, {
+    const { error } = await supabase.from('profiles').update({
       ...sections,
-      updatedAt: new Date(),
-    }, { merge: true });
+      updatedAt: new Date().toISOString(),
+    }).eq('id', uid);
+    if (error) throw error;
   },
 
-  // Update password (handled separately through Firebase Auth)
   async updatePassword(newPassword: string): Promise<void> {
-    // This would be handled through Firebase Auth, not Firestore
-    // Placeholder for future implementation
-    throw new Error('Password update should be handled through Firebase Auth');
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) throw error;
   },
 
-  // Delete user
   async deleteUser(uid: string): Promise<void> {
-    const userRef = doc(usersCollection, uid);
-    await deleteDoc(userRef);
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError) throw authError;
+    if (!user || user.id !== uid) throw new Error('You can only delete your own account.');
+    throw new Error('Account deletion must be handled by a trusted server-side function.');
   },
 
-  // Get users by role
   async getUsersByRole(role: UserProfile['role']): Promise<UserProfile[]> {
-    const q = query(usersCollection, where('role', '==', role));
-    const querySnapshot = await getDocs(q);
-    
-    return querySnapshot.docs.map(doc => {
-      const data = doc.data();
-      return {
-        ...data,
-        createdAt: data.createdAt?.toDate?.() ?? new Date(),
-        updatedAt: data.updatedAt?.toDate?.() ?? new Date(),
-        uid: doc.id
-      } as UserProfile;
-    });
+    const { data, error } = await supabase.from('profiles').select('*').eq('role', role);
+    if (error) throw error;
+    return (data ?? []).map((profile) => this.normalizeUser({ ...profile, uid: profile.id }));
   },
 
   async searchServiceProviders(queryText: string, maxResults = 6): Promise<UserProfile[]> {
     const normalizedQuery = String(queryText).toLowerCase().trim();
     if (!normalizedQuery) return [];
 
-    const q = query(usersCollection, where('role', '==', 'service_provider'));
-    const querySnapshot = await getDocs(q);
-
-    const providers = querySnapshot.docs.map(doc => {
-      const data = doc.data();
-      return {
-        ...data,
-        uid: doc.id,
-        createdAt: data.createdAt?.toDate?.() ?? new Date(),
-        updatedAt: data.updatedAt?.toDate?.() ?? new Date(),
-        displayName: data.displayName || data.firstName || '',
-        firstName: data.firstName || data.displayName || '',
-        lastName: data.lastName || '',
-        availableServices: data.availableServices ?? data.services ?? [],
-        services: data.services ?? data.availableServices ?? [],
-      } as UserProfile;
-    });
+    const { data, error } = await supabase.from('profiles').select('*').eq('role', 'service_provider');
+    if (error) throw error;
+    const providers = (data ?? []).map((profile) => this.normalizeUser({ ...profile, uid: profile.id }));
 
     const scored = providers
       .map((provider) => {
@@ -451,49 +600,36 @@ export const userService = {
     return scored;
   },
 
-  // Check if user exists
   async userExists(uid: string): Promise<boolean> {
-    const userRef = doc(usersCollection, uid);
-    const userSnap = await getDoc(userRef);
-    return userSnap.exists();
+    const { data, error } = await supabase.from('profiles').select('id').eq('id', uid).maybeSingle();
+    if (error) throw error;
+    return Boolean(data);
   },
 
-  // Get user's service information only
   async getUserServices(uid: string): Promise<string[] | undefined> {
-    const userRef = doc(usersCollection, uid);
-    const userSnap = await getDoc(userRef);
-    
-    if (userSnap.exists()) {
-      return userSnap.data().availableServices;
-    }
-    return undefined;
+    const { data, error } = await supabase.from('profiles').select('availableServices,services').eq('id', uid).maybeSingle();
+    if (error) throw error;
+    return data ? getServiceList(data) : undefined;
   },
 
-  // Get user's personal information only
   async getUserPersonalInfo(uid: string): Promise<PersonalInfo | null> {
-    const userRef = doc(usersCollection, uid);
-    const userSnap = await getDoc(userRef);
-    
-    if (userSnap.exists()) {
-      const data = userSnap.data();
-      return {
-        displayName:  data.displayName  || data.firstName || '',
-        firstName:    data.firstName    || data.displayName || '',
-        lastName:     data.lastName     || '',
-        phoneNumber:  data.phoneNumber  || '',
-        address:      typeof data.address === 'string' ? data.address : '',
-        country:      data.country      || '',
-        city:         data.city         || '',
-        division:     data.division     || '',
-        postalCode:   data.postalCode   || '',
-        nic:          data.nic          || data.idNumber || '',
-        idNumber:     data.idNumber     || data.nic      || '',
-        bio:          data.bio          || '',
-        profilePicture: data.profilePicture || '',
-        idFrontImage:   data.idFrontImage   || '',
-        idBackImage:    data.idBackImage    || '',
-      };
-    }
-    return null;
+    const profile = await this.getUser(uid);
+    return profile ? {
+      displayName: profile.displayName || '',
+      firstName: profile.firstName || profile.displayName || '',
+      lastName: profile.lastName || '',
+      phoneNumber: profile.phoneNumber || '',
+      address: typeof profile.address === 'string' ? profile.address : '',
+      country: profile.country || '',
+      city: profile.city || '',
+      division: profile.division || '',
+      postalCode: profile.postalCode || '',
+      nic: profile.nic || profile.idNumber || '',
+      idNumber: profile.idNumber || profile.nic || '',
+      bio: profile.bio || '',
+      profilePicture: profile.profilePicture || '',
+      idFrontImage: profile.idFrontImage || '',
+      idBackImage: profile.idBackImage || '',
+    } : null;
   },
 };

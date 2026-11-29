@@ -1,16 +1,21 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
-import { auth, db } from '../firebase';
-import { onAuthStateChanged } from 'firebase/auth';
-import type { User } from 'firebase/auth';
-import { doc, onSnapshot, type Unsubscribe } from 'firebase/firestore';
+import type { User } from '@supabase/supabase-js';
+import { supabase } from '../lib/supabase';
+import { userService } from '../services/userService';
+
+type CurrentUser = User & {
+  uid: string;
+  displayName?: string;
+  photoURL?: string;
+};
 
 interface UserProfile {
   uid: string;
   email: string;
   displayName?: string;
   photoURL?: string;
-  profilePicture?: string; // Added to support Firestore field name
+  profilePicture?: string;
   firstName?: string;
   lastName?: string;
   role: 'seeker' | 'service_provider' | 'admin';
@@ -24,7 +29,7 @@ interface UserProfile {
 }
 
 interface AuthContextType {
-  currentUser: User | null;
+  currentUser: CurrentUser | null;
   userProfile: UserProfile | null;
   userRole: 'seeker' | 'service_provider' | 'admin' | null;
   loading: boolean;
@@ -40,65 +45,60 @@ interface AuthProviderProps {
 
 
 export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [userRole, setUserRole] = useState<'seeker' | 'service_provider' | 'admin' | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    let unsubscribeProfile: Unsubscribe | null = null;
+    let unsubscribeProfile: (() => void) | null = null;
+    let disposed = false;
+    let activeProfileUserId: string | null | undefined;
 
-    const unsubscribeAuth = onAuthStateChanged(auth, (user: User | null) => {
-      setCurrentUser(user);
+    const loadUserProfile = (user: User | null) => {
+      const nextUserId = user?.id ?? null;
+      setCurrentUser(user ? {
+        ...user,
+        uid: user.id,
+        displayName: user.user_metadata?.full_name || user.user_metadata?.displayName,
+        photoURL: user.user_metadata?.avatar_url || user.user_metadata?.photoURL,
+      } : null);
+      if (activeProfileUserId === nextUserId) return;
+      activeProfileUserId = nextUserId;
       setLoading(true);
       setError(null);
 
-      if (unsubscribeProfile) {
-        unsubscribeProfile();
-        unsubscribeProfile = null;
-      }
+      unsubscribeProfile?.();
+      unsubscribeProfile = null;
+      setUserProfile(null);
+      setUserRole(null);
 
       if (user) {
-        const isAdmin = user.email === 'ishanhatharasinghe222@gmail.com';
-        const userRef = doc(db, 'users', user.uid);
-
-        unsubscribeProfile = onSnapshot(
-          userRef,
-          (snap) => {
-            if (snap.exists()) {
-              const userData = snap.data() as UserProfile;
-              const profileImage = userData.profilePicture || userData.photoURL || user.photoURL || '';
-              setUserProfile({
-                ...userData,
-                photoURL: profileImage,
-                profilePicture: profileImage,
-                createdAt: userData.createdAt ? new Date(userData.createdAt) : undefined,
-                updatedAt: userData.updatedAt ? new Date(userData.updatedAt) : undefined
-              });
-              if (isAdmin) {
-                setUserRole('admin');
-              } else if (userData.role) {
-                setUserRole(userData.role);
-              } else {
-                setUserRole('seeker');
-              }
-            } else {
-              const basicProfile: UserProfile = {
-                uid: user.uid,
-                email: user.email || '',
-                displayName: user.displayName || undefined,
-                photoURL: user.photoURL || undefined,
-                role: isAdmin ? 'admin' : 'seeker',
-                createdAt: new Date(),
-                updatedAt: new Date()
-              };
-              setUserProfile(basicProfile);
-              setUserRole(isAdmin ? 'admin' : 'seeker');
-            }
+        unsubscribeProfile = userService.getUserStream(
+          user.id,
+          (profile) => {
+            if (disposed) return;
+            const profileImage = profile?.profilePicture || profile?.photoURL || user.user_metadata?.avatar_url || '';
+            const nextProfile = profile
+              ? { ...profile, email: user.email || '', photoURL: profileImage, profilePicture: profileImage }
+              : {
+                  uid: user.id,
+                  email: user.email || '',
+                  displayName: user.user_metadata?.full_name || '',
+                  photoURL: profileImage,
+                  profilePicture: profileImage,
+                  role: 'seeker' as const,
+                  createdAt: new Date(),
+                  updatedAt: new Date(),
+                };
+            setUserProfile(nextProfile as UserProfile);
+            setUserRole(nextProfile.role || 'seeker');
             setLoading(false);
           },
           (err) => {
+            if (disposed) return;
+            if (activeProfileUserId === user.id) activeProfileUserId = null;
             console.error('Error listening to user profile:', err);
             setError('Failed to load user profile');
             setLoading(false);
@@ -109,17 +109,23 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         setUserRole(null);
         setLoading(false);
       }
+    };
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      loadUserProfile(session?.user ?? null);
     });
 
     return () => {
-      unsubscribeAuth();
-      if (unsubscribeProfile) unsubscribeProfile();
+      disposed = true;
+      subscription.unsubscribe();
+      unsubscribeProfile?.();
     };
   }, []);
 
   const signOut = async () => {
     try {
-      await auth.signOut();
+      const { error: signOutError } = await supabase.auth.signOut();
+      if (signOutError) throw signOutError;
       setCurrentUser(null);
       setUserProfile(null);
       setUserRole(null);

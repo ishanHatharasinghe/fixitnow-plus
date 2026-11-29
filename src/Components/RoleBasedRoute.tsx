@@ -7,15 +7,17 @@ interface RoleBasedRouteProps {
   allowedRoles: Array<'seeker' | 'service_provider' | 'admin'>;
   fallback?: React.ReactNode;
   redirectTo?: string;
+  requireVerifiedProvider?: boolean;
 }
 
 const RoleBasedRoute: React.FC<RoleBasedRouteProps> = ({ 
   children, 
   allowedRoles, 
   fallback,
-  redirectTo 
+  redirectTo,
+  requireVerifiedProvider = false,
 }) => {
-  const { currentUser, userRole, loading } = useAuth();
+  const { currentUser, userProfile, userRole, loading } = useAuth();
   const location = useLocation();
 
   // Show loading spinner while auth is being resolved
@@ -53,6 +55,14 @@ const RoleBasedRoute: React.FC<RoleBasedRouteProps> = ({
     
     // Default fallback
     return <Navigate to="/selectrole" replace />;
+  }
+
+  if (requireVerifiedProvider && (
+    userRole !== 'service_provider'
+    || userProfile?.verification_status !== 'approved'
+    || userProfile.isVerified !== true
+  )) {
+    return <Navigate to="/profile" state={{ from: location }} replace />;
   }
 
   // If user has the correct role, show the children

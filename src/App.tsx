@@ -250,17 +250,17 @@ function App() {
 
             <Route path="/add-post" element={
               <ProtectedRoute>
-                <RoleBasedRoute allowedRoles={['service_provider']}>
+                <RoleBasedRoute allowedRoles={['service_provider']} requireVerifiedProvider>
                   <AddPost />
                 </RoleBasedRoute>
               </ProtectedRoute>
             } />
 
-            {/* ── Edit Post (prefills form from Firestore, resubmits as pending) */}
+            {/* ── Edit Post (prefills form from Supabase, resubmits as pending) */}
 
             <Route path="/add-post/:postId" element={
               <ProtectedRoute>
-                <RoleBasedRoute allowedRoles={['service_provider']}>
+                <RoleBasedRoute allowedRoles={['service_provider']} requireVerifiedProvider>
                   <AddPost />
                 </RoleBasedRoute>
               </ProtectedRoute>

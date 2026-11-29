@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Star,  Filter, ChevronDown, ChevronUp, Loader2, Trash2, AlertTriangle } from 'lucide-react';
 import ReviewCard from './ReviewCard';
+import ReviewModal from './ReviewModal';
 import { reviewService } from '../services/reviewService';
 import type { Review } from '../services/reviewService';
 import type { UserRole } from '../services/reviewService';
 import { useAuth } from '../contexts/AuthContext';
-import { Timestamp } from 'firebase/firestore';
 
 interface ReviewsListProps {
   serviceProviderId: string;
@@ -43,6 +43,7 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
   // Delete all reviews state
   const [showDeleteAllModal, setShowDeleteAllModal] = useState<boolean>(false);
   const [deleteAllLoading, setDeleteAllLoading] = useState<boolean>(false);
+  const [editingReviewId, setEditingReviewId] = useState<string | null>(null);
 
 
   useEffect(() => {
@@ -60,28 +61,24 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
 
     const unsubscribe = reviewService.subscribeToReviewsByServiceProvider(serviceProviderId, (serviceProviderReviews) => {
       setReviews(serviceProviderReviews);
-      const stats = {
-        totalReviews: serviceProviderReviews.length,
-        averageRating: serviceProviderReviews.length > 0
-          ? Number((serviceProviderReviews.reduce((sum, review) => sum + (review.rating || 0), 0) / serviceProviderReviews.length).toFixed(1))
-          : 0,
-        ratingDistribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } as Record<number, number>,
-      };
-      serviceProviderReviews.forEach((review) => {
-        const key = review.rating as keyof typeof stats.ratingDistribution;
-        if (typeof key === 'number' && stats.ratingDistribution[key] !== undefined) {
-          stats.ratingDistribution[key] += 1;
-        }
-      });
-      setAverageRating(stats.averageRating);
-      setTotalReviews(stats.totalReviews);
-      setRatingDistribution(stats.ratingDistribution);
       setCurrentPage(1);
       setLoading(false);
     });
 
     return () => unsubscribe();
   }, [serviceProviderId]);
+
+  useEffect(() => {
+    const distribution: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+    for (const review of reviews) {
+      if (distribution[review.rating] !== undefined) distribution[review.rating] += 1;
+    }
+    setTotalReviews(reviews.length);
+    setAverageRating(reviews.length
+      ? Number((reviews.reduce((sum, review) => sum + review.rating, 0) / reviews.length).toFixed(1))
+      : 0);
+    setRatingDistribution(distribution);
+  }, [reviews]);
 
   // Sorting logic
   const sortedReviews = useMemo(() => {
@@ -90,18 +87,14 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
     switch (sortOption) {
       case 'newest':
         return sorted.sort((a, b) => {
-          const dateA = a.createdAt instanceof Timestamp ? a.createdAt.toDate() : a.createdAt;
-          const dateB = b.createdAt instanceof Timestamp ? b.createdAt.toDate() : b.createdAt;
-          const timeA = dateA instanceof Date ? dateA.getTime() : new Date(dateA).getTime();
-          const timeB = dateB instanceof Date ? dateB.getTime() : new Date(dateB).getTime();
+          const timeA = new Date(a.createdAt).getTime();
+          const timeB = new Date(b.createdAt).getTime();
           return timeB - timeA;
         });
       case 'oldest':
         return sorted.sort((a, b) => {
-          const dateA = a.createdAt instanceof Timestamp ? a.createdAt.toDate() : a.createdAt;
-          const dateB = b.createdAt instanceof Timestamp ? b.createdAt.toDate() : b.createdAt;
-          const timeA = dateA instanceof Date ? dateA.getTime() : new Date(dateA).getTime();
-          const timeB = dateB instanceof Date ? dateB.getTime() : new Date(dateB).getTime();
+          const timeA = new Date(a.createdAt).getTime();
+          const timeB = new Date(b.createdAt).getTime();
           return timeA - timeB;
         });
       case 'highest':
@@ -121,13 +114,14 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
     currentPage * itemsPerPage
   );
 
-  const handleDeleteReview = async (reviewId: string, reason?: string) => {
+  const handleDeleteReview = async (reviewId: string) => {
     try {
       await reviewService.deleteReview(reviewId, currentUser?.uid || '', userRole as UserRole);
+      setReviews((currentReviews) => currentReviews.filter((review) => review.id !== reviewId));
       setError(null);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Error deleting review:', err);
-      setError(err.message || 'Failed to delete review. Please try again.');
+      setError(err instanceof Error ? err.message : 'Failed to delete review. Please try again.');
     }
   };
 
@@ -140,21 +134,22 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
         userRole as UserRole
       );
       setShowDeleteAllModal(false);
+      setReviews([]);
       setError(null);
-      console.log(result.message);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Error deleting all reviews:', err);
-      setError(err.message || 'Failed to delete all reviews. Please try again.');
+      setError(err instanceof Error ? err.message : 'Failed to delete all reviews. Please try again.');
     } finally {
       setDeleteAllLoading(false);
     }
   };
 
   const handleEditReview = (reviewId: string) => {
-    // This would typically open an edit modal
-    // For now, we'll just log the action
-    console.log('Edit review:', reviewId);
+    setEditingReviewId(reviewId);
   };
+
+  const canDeleteAll = userRole === 'admin'
+    || (userRole === 'service_provider' && currentUser?.uid === serviceProviderId);
 
   const formatRating = (rating: number) => {
     return rating.toFixed(1);
@@ -241,7 +236,7 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
               </div>
 
               {/* Delete All Reviews Button - Only for Service Providers */}
-              {userRole === 'service_provider' && currentUser?.uid === serviceProviderId && totalReviews > 0 && (
+              {canDeleteAll && totalReviews > 0 && (
                 <button
                   onClick={() => setShowDeleteAllModal(true)}
                   disabled={deleteAllLoading}
@@ -413,6 +408,15 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
           </div>
         </div>
       )}
+
+      <ReviewModal
+        isOpen={editingReviewId !== null}
+        onClose={() => setEditingReviewId(null)}
+        serviceProviderId={serviceProviderId}
+        serviceProviderName={serviceProviderName}
+        editingReviewId={editingReviewId ?? undefined}
+        onReviewAdded={() => setEditingReviewId(null)}
+      />
     </div>
   );
 };

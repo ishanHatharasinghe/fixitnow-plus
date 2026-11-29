@@ -5,7 +5,7 @@
  *
  * KEY FIXES vs previous version:
  *  1. Uses postService.getAllPosts() which only uses orderBy (no where clause)
- *     → no composite Firestore index required.
+ *     → no composite database index required.
  *  2. Timestamp → Date conversion is handled safely via toDate().
  *  3. All optimistic UI updates keep Date objects intact.
  *
@@ -67,7 +67,7 @@ interface PostRow {
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 
-/** Safely convert a Firestore Timestamp or any date-like value to JS Date */
+/** Safely convert a date-like value to JS Date */
 function toDate(value: any): Date {
   if (!value) return new Date();
   if (typeof value?.toDate === 'function') return value.toDate();

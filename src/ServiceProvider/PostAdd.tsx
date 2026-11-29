@@ -3,6 +3,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { useNavigate, useParams } from "react-router-dom";
 import { postService } from "../services/postService";
 import { userService } from "../services/userService";
+import { supabase } from "../lib/supabase";
 import {
   ArrowRight,
   Edit3,
@@ -161,8 +162,10 @@ export interface FormType {
   mobile: string;
   email: string;
   images: File[];
+  existingImages: string[];
   imagePreviews: string[];
   pdf: File | null;
+  existingPdf: string;
   pdfName: string;
 }
 
@@ -192,8 +195,10 @@ const INITIAL_FORM: FormType = {
   mobile: "",
   email: "",
   images: [],
+  existingImages: [],
   imagePreviews: [],
   pdf: null,
+  existingPdf: "",
   pdfName: ""
 };
 
@@ -1304,11 +1309,17 @@ const GalleryStep = ({
 
   const removeImage = (i: number) => {
     setImageError(null);
-    set((prev) => ({
-      ...prev,
-      images: prev.images.filter((_, idx) => idx !== i),
-      imagePreviews: prev.imagePreviews.filter((_, idx) => idx !== i)
-    }));
+    set((prev) => {
+      const newFileIndex = i - prev.existingImages.length;
+      return {
+        ...prev,
+        existingImages: prev.existingImages.filter((_, idx) => idx !== i),
+        images: newFileIndex >= 0
+          ? prev.images.filter((_, idx) => idx !== newFileIndex)
+          : prev.images,
+        imagePreviews: prev.imagePreviews.filter((_, idx) => idx !== i),
+      };
+    });
   };
 
   const handlePdf = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1482,7 +1493,7 @@ const GalleryStep = ({
             </div>
             <button
               onClick={() => {
-                set((f: FormType) => ({ ...f, pdf: null, pdfName: "" }));
+                set((f: FormType) => ({ ...f, pdf: null, existingPdf: "", pdfName: "" }));
                 setPdfError(null);
               }}
               className="w-8 h-8 bg-red-500 text-white rounded-lg flex items-center justify-center
@@ -1574,7 +1585,6 @@ const FinishStep = ({
 }) => {
   const [activeImg, setActiveImg] = useState(0);
 
-  // No default/placeholder images — images are not stored (no Firebase Storage)
   const previews = form.imagePreviews.length > 0 ? form.imagePreviews : [];
 
   const infoRows = [
@@ -1840,7 +1850,7 @@ const PostYourAdd = () => {
           return;
         }
 
-        // Map Firestore Post fields back into FormType
+        // Map the Post row back into the form
         setForm({
           title:           existing.title         || "",
           category:        existing.category      || "",
@@ -1866,11 +1876,12 @@ const PostYourAdd = () => {
           nic:             existing.nic           || "",
           mobile:          existing.mobile        || "",
           email:           existing.email         || "",
-          // Images are never stored — keep empty (no Firebase Storage)
+          existingImages:  existing.images || [],
           images:          [],
-          imagePreviews:   [],
+          imagePreviews:   existing.images || [],
           pdf:             null,
-          pdfName:         "",
+          existingPdf:     existing.pdf || "",
+          pdfName:         existing.pdf ? "Existing PDF" : "",
         });
       } catch (err) {
         console.error("Error loading post for edit:", err);
@@ -1901,6 +1912,19 @@ const PostYourAdd = () => {
     try {
       setSubmitting(true);
 
+      const uploadFile = async (file: File): Promise<string> => {
+        const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "-");
+        const path = `${currentUser.uid}/posts/${Date.now()}-${crypto.randomUUID()}-${safeName}`;
+        const { error } = await supabase.storage.from("public-media").upload(path, file, {
+          cacheControl: "3600",
+          upsert: false,
+        });
+        if (error) throw error;
+        return supabase.storage.from("public-media").getPublicUrl(path).data.publicUrl;
+      };
+      const uploadedImages = await Promise.all(form.images.map(uploadFile));
+      const pdfUrl = form.pdf ? await uploadFile(form.pdf) : form.existingPdf;
+
       const postData = {
         title:           form.title,
         category:        form.category,
@@ -1926,8 +1950,8 @@ const PostYourAdd = () => {
         nic:             form.nic              || "",
         mobile:          form.mobile,
         email:           form.email,
-        images:          [],  // No Firebase Storage
-        pdf:             "",  // No Firebase Storage
+        images:          [...form.existingImages, ...uploadedImages],
+        pdf:             pdfUrl,
         serviceProviderId: currentUser.uid,
       };
 

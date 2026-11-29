@@ -1,9 +1,8 @@
 import React, { createContext, useContext, useState, useCallback } from 'react';
 import type { ReactNode } from 'react';
-import { createUserWithEmailAndPassword, updateProfile } from 'firebase/auth';
-import { doc, setDoc, updateDoc, serverTimestamp, query, where, limit, getDocs, collection } from 'firebase/firestore';
-import { auth, db } from '../firebase';
-// Don't initialize Firebase here - import from the centralized firebase.js file
+import { supabase } from '../lib/supabase';
+import { userService } from '../services/userService';
+import { normalizeEmail, validateEmail } from '../utils/emailValidation';
 
 interface ServiceProviderData {
   email: string;
@@ -42,10 +41,13 @@ interface ServiceProviderData {
   profileImage?: string;
   idFrontImage?: string;
   idBackImage?: string;
+  idFrontFile?: File;
+  idBackFile?: File;
 }
 
 export interface ExistingUserCheckResult {
   exists: boolean;
+  checked: boolean;
   role?: 'seeker' | 'service_provider' | 'admin';
   uid?: string;
   error?: string;
@@ -107,7 +109,9 @@ export const SignupProvider: React.FC<SignupProviderProps> = ({ children }) => {
     services: [],
     profileImage: undefined,
     idFrontImage: undefined,
-    idBackImage: undefined
+    idBackImage: undefined,
+    idFrontFile: undefined,
+    idBackFile: undefined
   });
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -155,105 +159,80 @@ export const SignupProvider: React.FC<SignupProviderProps> = ({ children }) => {
       services: [],
       profileImage: undefined,
       idFrontImage: undefined,
-      idBackImage: undefined
+      idBackImage: undefined,
+      idFrontFile: undefined,
+      idBackFile: undefined
     });
     setSubmitError(null);
   }, []);
 
-  /**
-   * Check if a user exists in Firestore by email address
-   * Returns information about the existing user including their role
-   */
   const checkExistingUserByEmail = useCallback(async (email: string): Promise<ExistingUserCheckResult> => {
     try {
-      const usersRef = collection(db, 'users');
-      const q = query(usersRef, where('email', '==', email.toLowerCase().trim()), limit(1));
-      const querySnapshot = await getDocs(q);
-      
-      if (!querySnapshot.empty) {
-        const userDoc = querySnapshot.docs[0];
-        const userData = userDoc.data();
-        return {
-          exists: true,
-          role: userData.role as 'seeker' | 'service_provider' | 'admin',
-          uid: userDoc.id
-        };
+      const normalizedEmail = normalizeEmail(email);
+      const validation = validateEmail(normalizedEmail);
+      if (!validation.valid) {
+        return { exists: false, checked: false, error: validation.message };
       }
-      
-      return { exists: false };
+
+      const { data, error } = await supabase.rpc('check_email_availability', {
+        p_email: normalizedEmail,
+      });
+      if (error) throw error;
+
+      const result = Array.isArray(data) ? data[0] : null;
+      if (!result) return { exists: false, checked: true };
+
+      return {
+        exists: Boolean(result.account_exists),
+        checked: true,
+        role: result.account_role as ExistingUserCheckResult['role'] | undefined,
+      };
     } catch (error: unknown) {
-      console.error('Error checking existing user:', error);
-      const message = error instanceof Error ? error.message : 'Failed to check existing user';
+      console.error('Failed to check the signed-in account during signup:', error);
       return {
         exists: false,
-        error: message
+        checked: false,
+        error: error instanceof Error ? error.message : 'Could not verify the email.',
       };
     }
   }, []);
 
   /**
    * Upgrade an existing Seeker account to a Service Provider account
-   * Updates the Firestore document with provider-specific information
+   * Updates the Supabase profile with provider-specific information
    */
   const upgradeSeekerToProvider = useCallback(async (uid: string, newData: Partial<ServiceProviderData>) => {
-    try {
-      const {
-        firstName,
-        lastName,
-        phoneNumber,
-        userType,
-        businessName,
-        businessRegistrationNumber,
-        address,
-        idNumber
-      } = newData;
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError) throw authError;
+    if (!user || user.id !== uid) throw new Error('Sign in to the account you want to upgrade.');
 
-      // Set default values for missing optional fields
-      const finalData = {
-        ...newData,
-        userType: newData.userType || 'individual',
-        address: {
-          street: address?.street || '',
-          city: address?.city || '',
-          state: address?.state || '',
-          postalCode: address?.postalCode || '',
-          country: address?.country || 'Sri Lanka'
-        },
-        idType: newData.idType || 'national_id',
-        services: newData.services || [],
-        availability: newData.availability || {
-          monday: true, tuesday: true, wednesday: true, thursday: true, 
-          friday: true, saturday: false, sunday: false
-        },
-        workingHours: newData.workingHours || { start: '09:00', end: '17:00' }
-      };
+    const address = newData.address || {};
+    const userType = newData.userType || 'individual';
+    const { error: profileError } = await supabase.from('profiles').update({
+      role: 'service_provider',
+      displayName: `${newData.firstName || ''} ${newData.lastName || ''}`.trim(),
+      firstName: newData.firstName || '',
+      lastName: newData.lastName || '',
+      phoneNumber: newData.phoneNumber || '',
+      bio: newData.bio || '',
+      userType,
+      businessName: userType === 'business' ? newData.businessName : null,
+      businessRegistrationNumber: userType === 'business' ? newData.businessRegistrationNumber : null,
+      address,
+      services: newData.services || [],
+      availableServices: newData.services || [],
+      availability: newData.availability || {},
+      workingHours: newData.workingHours || { start: '09:00', end: '17:00' },
+      updatedAt: new Date().toISOString(),
+    }).eq('id', uid);
+    if (profileError) throw profileError;
 
-      const userDocRef = doc(db, 'users', uid);
-      await updateDoc(userDocRef, {
-        role: 'service_provider',
-        displayName: `${firstName} ${lastName}`,
-        firstName: firstName,
-        lastName: lastName,
-        phoneNumber: phoneNumber,
-        userType: finalData.userType,
-        businessName: finalData.userType === 'business' ? businessName : null,
-        businessRegistrationNumber: finalData.userType === 'business' ? businessRegistrationNumber : null,
-        address: finalData.address,
-        idType: finalData.idType,
-        idNumber: idNumber || '',
-        services: finalData.services,
-        availability: finalData.availability,
-        workingHours: finalData.workingHours,
-        verification_status: 'pending',
-        isVerified: false, // Service providers need verification
-        isActive: true,
-        updatedAt: serverTimestamp()
-      });
-    } catch (error: unknown) {
-      console.error('Error upgrading seeker to provider:', error);
-      const message = error instanceof Error ? error.message : 'Failed to upgrade account';
-      throw new Error(message);
-    }
+    await userService.savePrivateVerificationInfo(uid, {
+      idType: newData.idType || 'national_id',
+      idNumber: newData.idNumber || '',
+      frontFile: newData.idFrontFile,
+      backFile: newData.idBackFile,
+    });
   }, []);
 
   const completeSignup = useCallback(async () => {
@@ -275,11 +254,27 @@ export const SignupProvider: React.FC<SignupProviderProps> = ({ children }) => {
       } = serviceProviderData;
 
       // Always store / compare emails in lowercase
-      const email = rawEmail?.toLowerCase().trim();
+      const email = normalizeEmail(rawEmail || '');
 
       // Validation - only check fields that are actually required
       if (!email || !password || !firstName || !lastName || !phoneNumber) {
         throw new Error('Please fill in all required fields');
+      }
+
+      const emailValidation = validateEmail(email);
+      if (!emailValidation.valid) {
+        throw new Error(emailValidation.message);
+      }
+
+      const availability = await checkExistingUserByEmail(email);
+      if (availability.error) throw new Error(availability.error);
+      if (availability.checked && availability.exists) {
+        if (availability.role === 'service_provider') {
+          throw new Error('A provider account already exists with this email.');
+        }
+        if (availability.role === 'admin') {
+          throw new Error('An admin account already exists with this email.');
+        }
       }
 
       if (password !== serviceProviderData.confirmPassword) {
@@ -295,92 +290,97 @@ export const SignupProvider: React.FC<SignupProviderProps> = ({ children }) => {
         throw new Error('Please provide a complete address');
       }
 
-      // STEP 1: Check if user already exists in Firestore
-      const existingUserResult = await checkExistingUserByEmail(email);
-
-      // STEP 2: Handle existing user scenarios
-      if (existingUserResult.exists) {
-        if (existingUserResult.role === 'service_provider') {
-          // SCENARIO 1: User is already a Provider - BLOCK registration
+      const { data: { user: signedInUser }, error: signedInError } = await supabase.auth.getUser();
+      if (signedInError) throw signedInError;
+      if (signedInUser?.email && normalizeEmail(signedInUser.email) === email) {
+        const { data: existingProfile, error: profileError } = await supabase
+          .from('profiles')
+          .select('role')
+          .eq('id', signedInUser.id)
+          .maybeSingle();
+        if (profileError) throw profileError;
+        if (existingProfile?.role === 'service_provider') {
           throw new Error('A provider account already exists with this email.');
-        } else if (existingUserResult.role === 'seeker' && existingUserResult.uid) {
-          // SCENARIO 2: User is a Seeker - ALLOW upgrade to Provider
-          try {
-            await upgradeSeekerToProvider(existingUserResult.uid, serviceProviderData);
-            // Reset form data after successful upgrade
-            resetSignupData();
-            return; // Success - exit early
-          } catch (upgradeError: unknown) {
-            const message = upgradeError instanceof Error ? upgradeError.message : 'Failed to upgrade account to provider.';
-            throw new Error(message);
-          }
-        } else if (existingUserResult.role === 'admin') {
-          throw new Error('An admin account already exists with this email. Please use a different email.');
+        }
+        if (existingProfile?.role === 'admin') {
+          throw new Error('An admin account already exists with this email.');
+        }
+        if (existingProfile?.role === 'seeker') {
+          const { error: passwordError } = await supabase.auth.updateUser({ password });
+          if (passwordError) throw passwordError;
+          await upgradeSeekerToProvider(signedInUser.id, serviceProviderData);
+          resetSignupData();
+          return;
         }
       }
 
-      // STEP 3: Handle new user scenario - Create new Firebase Auth user
-      const userCredential = await createUserWithEmailAndPassword(auth, email, password).catch(
-        (authError: { code?: string }) => {
-          if (authError.code === 'auth/email-already-in-use') {
-            throw new Error('This email is already registered. Please log in or use a different email.');
-          }
-          throw authError;
+      const { error: loginError } = await supabase.auth.signInWithPassword({ email, password });
+      if (!loginError) {
+        const { data: { user }, error: userError } = await supabase.auth.getUser();
+        if (userError) throw userError;
+        if (!user) throw new Error('Could not load the signed-in account.');
+        const { data: existingProfile, error: profileError } = await supabase
+          .from('profiles')
+          .select('role')
+          .eq('id', user.id)
+          .single();
+        if (profileError) throw profileError;
+        if (existingProfile.role === 'service_provider') {
+          throw new Error('A provider account already exists with this email.');
         }
-      );
-      const user = userCredential.user;
+        if (existingProfile.role === 'admin') {
+          throw new Error('An admin account already exists with this email.');
+        }
+        await upgradeSeekerToProvider(user.id, serviceProviderData);
+        resetSignupData();
+        return;
+      }
 
-      // Update user profile with display name
-      await updateProfile(user, {
-        displayName: `${firstName} ${lastName}`
-      });
-
-      // Set default values for missing optional fields
-      const finalData = {
-        ...serviceProviderData,
+      const metadata = {
+        role: 'service_provider',
+        displayName: `${firstName} ${lastName}`.trim(),
+        firstName,
+        lastName,
+        phoneNumber,
+        bio: serviceProviderData.bio || '',
         userType: serviceProviderData.userType || 'individual',
+        businessName: serviceProviderData.businessName || null,
+        businessRegistrationNumber: serviceProviderData.businessRegistrationNumber || null,
         address: {
           street: address?.street || '',
-          city: address.city,
-          state: address.state,
-          postalCode: address.postalCode,
-          country: address.country || 'Sri Lanka'
+          city: address?.city || '',
+          state: address?.state || '',
+          postalCode: address?.postalCode || '',
+          country: address?.country || 'Sri Lanka',
         },
         idType: serviceProviderData.idType || 'national_id',
-        services: serviceProviderData.services || [],
-        availability: serviceProviderData.availability || {
-          monday: true, tuesday: true, wednesday: true, thursday: true, 
-          friday: true, saturday: false, sunday: false
-        },
-        workingHours: serviceProviderData.workingHours || { start: '09:00', end: '17:00' }
-      };
-
-      // Create complete user document in Firestore
-      const userDocRef = doc(db, 'users', user.uid);
-      await setDoc(userDocRef, {
-        uid: user.uid,
-        email: email,
-        displayName: `${firstName} ${lastName}`,
-        firstName: firstName,
-        lastName: lastName,
-        phoneNumber: phoneNumber,
-        bio: serviceProviderData.bio || '',
-        role: 'service_provider',
-        userType: finalData.userType,
-        businessName: finalData.userType === 'business' ? businessName : null,
-        businessRegistrationNumber: finalData.userType === 'business' ? businessRegistrationNumber : null,
-        address: finalData.address,
-        idType: finalData.idType,
         idNumber: idNumber || '',
-        services: finalData.services,
-        availability: finalData.availability,
-        workingHours: finalData.workingHours,
-        verification_status: 'pending',
-        isVerified: false, // Service providers need verification
-        isActive: true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
+        services: serviceProviderData.services || [],
+        availability: serviceProviderData.availability || {},
+        workingHours: serviceProviderData.workingHours || { start: '09:00', end: '17:00' },
+      };
+      const { data, error: signUpError } = await supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          data: metadata,
+          emailRedirectTo: `${window.location.origin}/edit-profile`,
+        },
       });
+      if (signUpError) throw signUpError;
+      if (data.user?.identities?.length === 0) {
+        throw new Error('This email is already registered. Sign in with that account to upgrade it.');
+      }
+      if (!data.user) throw new Error('Supabase did not return a user after signup.');
+
+      if (data.session && (serviceProviderData.idFrontFile || serviceProviderData.idBackFile)) {
+        await userService.savePrivateVerificationInfo(data.user.id, {
+          idNumber: idNumber || '',
+          idType: serviceProviderData.idType || 'national_id',
+          frontFile: serviceProviderData.idFrontFile,
+          backFile: serviceProviderData.idBackFile,
+        });
+      }
 
       // Reset form data after successful signup
       resetSignupData();
@@ -393,7 +393,7 @@ export const SignupProvider: React.FC<SignupProviderProps> = ({ children }) => {
     } finally {
       setIsSubmitting(false);
     }
-  }, [serviceProviderData, resetSignupData, checkExistingUserByEmail, upgradeSeekerToProvider]);
+  }, [serviceProviderData, resetSignupData, upgradeSeekerToProvider, checkExistingUserByEmail]);
 
   const value: SignupContextType = {
     serviceProviderData,

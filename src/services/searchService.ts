@@ -148,7 +148,7 @@ export const searchService = {
       });
     }
 
-    // 4) Providers from Firebase (if query is long enough)
+    // 4) Providers from Supabase (if query is long enough)
     if (normalizedQuery.length >= 2) {
       try {
         const providers = await userService.searchServiceProviders(query, 3);
@@ -169,7 +169,7 @@ export const searchService = {
       }
     }
 
-    // 5) Posts from Firebase (if query is long enough)
+    // 5) Posts from Supabase (if query is long enough)
     if (normalizedQuery.length >= 2) {
       try {
         const posts = await postService.searchPosts(query);
@@ -235,7 +235,7 @@ export const searchService = {
     return Array.from(unique.values()).slice(0, maxResults);
   },
 
-  // New method for instant local-only suggestions (no Firebase)
+  // New method for instant local-only suggestions (no database call)
   getLocalSuggestions(query: string, maxResults = 8): SearchResult[] {
     const normalizedQuery = normalize(query);
     if (normalizedQuery.length < 1) return [];

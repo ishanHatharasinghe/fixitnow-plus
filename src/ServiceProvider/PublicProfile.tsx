@@ -1,17 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
-import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  query,
-  where,
-  addDoc,
-  serverTimestamp,
-} from "firebase/firestore";
-import { db } from "../firebase";
 import { reviewService } from "../services/reviewService";
 import { postService } from "../services/postService";
 import { userService } from "../services/userService";
@@ -46,7 +35,7 @@ import DeleteConfirmationModal from "../Components/DeleteConfirmationModal";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-type ProfileTab = "posts" | "reviews";
+type ProfileTab = "about" | "posts" | "reviews";
 
 // ─── Cover Image ──────────────────────────────────────────────────────────────
 
@@ -79,7 +68,7 @@ function toDateSafe(value: any): Date {
 
 /**
  * Retry a failed operation with exponential backoff.
- * Useful for handling transient network/Firestore errors.
+ * Useful for handling transient network errors.
  */
 async function withRetry<T>(
   fn: () => Promise<T>,
@@ -106,49 +95,34 @@ async function withRetry<T>(
   throw lastError;
 }
 
-// ─── Direct Firestore fetchers ────────────────────────────────────────────────
+// ─── Supabase-backed fetchers ─────────────────────────────────────────────────
 
 /**
  * Fetch a single user document safely with robust fallbacks.
- * FIX: Maps both `profilePicture` (Firestore field) and `photoURL` (Firebase Auth
- * field) so the profile image always resolves correctly.
+ * Maps profile image fields so the profile image always resolves correctly.
  * Also provides fallback values for email, phone, and other fields.
  */
 async function fetchUserDoc(uid: string): Promise<any | null> {
   try {
-    const snap = await getDoc(doc(db, "users", uid));
-    if (!snap.exists()) {
+    const data = await userService.getUser(uid);
+    if (!data) {
       console.warn("[PublicProfile] No user doc found for uid:", uid);
       return null;
     }
-    const data = snap.data();
-    console.log("[PublicProfile] Fetched user doc:", uid, data); // debug — remove after confirming
-    
-    // Normalize all possible image fields for reliability
-    const profileImage = data.profilePicture || data.photoURL || data.avatar || data.image || "";
-    
-    // Normalize email field - check multiple possible field names
-    const email = data.email || data.userEmail || data.contactEmail || "";
-    
-    // Normalize phone field - check multiple possible field names
-    const phone = data.phoneNumber || data.phone || data.mobileNumber || data.contactPhone || "";
+    const profileImage = data.profilePicture || data.photoURL || "";
+    const email = data.email || "";
+    const phone = data.phoneNumber || "";
     
     return {
       ...data,
-      uid: snap.id,
-      // Normalise the profile picture field — Firestore stores it as
-      // `profilePicture`; Firebase Auth uses `photoURL`. Accept both.
+      uid: data.uid,
       profilePicture: profileImage,
-      photoURL: profileImage, // Also set photoURL for consistency
-      // Normalise email and phone
+      photoURL: profileImage,
       email: email || "",
       phoneNumber: phone || "",
       phone: phone || "",
-      // Ensure other fields have safe defaults
       bio: data.bio || "",
       address: data.address || "",
-      // Normalize services - check both `availableServices` and `services` field names
-      // SignupContext saves to `services`, EditProfile saves to `availableServices`
       availableServices: Array.isArray(data.availableServices) 
         ? data.availableServices 
         : Array.isArray(data.services) 
@@ -159,8 +133,6 @@ async function fetchUserDoc(uid: string): Promise<any | null> {
         : Array.isArray(data.availableServices) 
         ? data.availableServices 
         : [],
-      createdAt: toDateSafe(data.createdAt),
-      updatedAt: toDateSafe(data.updatedAt),
     };
   } catch (err) {
     console.error("[PublicProfile] fetchUserDoc error:", err);
@@ -172,57 +144,19 @@ async function fetchUserDoc(uid: string): Promise<any | null> {
  * Fetch posts for a service provider.
  *
  * FIX: Removed the second `where("status", "==", "approved")` clause.
- * Two `where()` clauses on different fields require a composite Firestore index
- * that is NOT auto-created — the query silently returns 0 results on projects
- * that haven't manually built that index.
- * Instead, we fetch by `serviceProviderId` only (single-field index, always
- * auto-created) and filter `status === "approved"` client-side.
+ * The service filters approved posts after loading a provider's posts.
  */
 async function fetchProviderPosts(serviceProviderId: string): Promise<any[]> {
-  const snap = await getDocs(
-    query(
-      collection(db, "posts"),
-      where("serviceProviderId", "==", serviceProviderId)
-      // ✅ No second where() — avoids composite-index requirement
-    )
-  );
-
-  return snap.docs
-    .map((d) => {
-      const data = d.data();
-      return {
-        ...data,
-        id: d.id,
-        status: data.status || "pending",
-        createdAt: toDateSafe(data.createdAt),
-        updatedAt: toDateSafe(data.updatedAt),
-      };
-    })
-    .filter((p) => p.status === "approved") // ✅ Filter approved client-side
-    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  const posts = await postService.getPostsByServiceProvider(serviceProviderId);
+  return posts.filter((post) => post.status === "approved");
 }
 
 /** Fetch reviews for a service provider */
 async function fetchReviews(serviceProviderId: string): Promise<any[]> {
-  const snap = await getDocs(
-    query(
-      collection(db, "reviews"),
-      where("serviceProviderId", "==", serviceProviderId)
-    )
-  );
-  return snap.docs
-    .map((d) => {
-      const data = d.data();
-      return {
-        ...data,
-        id: d.id,
-        createdAt: toDateSafe(data.createdAt),
-      };
-    })
-    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  return reviewService.getReviewsByServiceProvider(serviceProviderId);
 }
 
-/** Submit a new review directly to Firestore */
+/** Submit a new review through the review service */
 async function submitReview(payload: {
   serviceProviderId: string;
   reviewerId: string;
@@ -231,13 +165,10 @@ async function submitReview(payload: {
   comment: string;
   rating: number;
 }): Promise<void> {
-  await addDoc(collection(db, "reviews"), {
+  await reviewService.createReview({
     ...payload,
-    status: "active",
     likes: 0,
-    helpful: 0,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
+    likedBy: [],
   });
 }
 
@@ -731,7 +662,7 @@ const AddReviewModal = ({
 
   // Helper function to extract avatar from user data (handles multiple field names)
   const extractAvatar = (data: any): string => {
-    return data?.profilePicture || data?.photoURL || data?.avatar || data?.image || "";
+    return data?.profilePicture || data?.photoURL || "";
   };
 
   // Fetch user's profile picture - runs whenever modal opens or user changes
@@ -752,20 +683,9 @@ const AddReviewModal = ({
       return;
     }
 
-    // Fetch from Firestore directly
-    getDoc(doc(db, "users", currentUser.uid))
-      .then((snap) => {
-        if (snap.exists()) {
-          const data = snap.data();
-          const avatar = extractAvatar(data);
-          setUserAvatar(avatar);
-        } else {
-          // Fallback to Firebase Auth photoURL
-          setUserAvatar(currentUser.photoURL || "");
-        }
-      })
+    userService.getUser(currentUser.uid)
+      .then((profile) => setUserAvatar(extractAvatar(profile) || currentUser.photoURL || ""))
       .catch(() => {
-        // Fallback to Firebase Auth photoURL
         setUserAvatar(currentUser.photoURL || "");
       })
       .finally(() => {
@@ -795,13 +715,12 @@ const AddReviewModal = ({
       // If we already have an avatar from state, use it; otherwise fetch it fresh
       let finalAvatar = userAvatar || currentUser.photoURL || "";
       
-      // If still no avatar, try to fetch directly from Firestore one more time
+      // If still no avatar, try to fetch it from the profile service again
       if (!finalAvatar) {
         try {
-          const userSnap = await getDoc(doc(db, "users", currentUser.uid));
-          if (userSnap.exists()) {
-            const userData = userSnap.data();
-            finalAvatar = userData.profilePicture || userData.photoURL || userData.avatar || userData.image || "";
+          const userData = await userService.getUser(currentUser.uid);
+          if (userData) {
+            finalAvatar = userData.profilePicture || userData.photoURL || "";
           }
         } catch (fetchErr) {
           console.warn("Failed to fetch user avatar during review submission:", fetchErr);
@@ -1202,14 +1121,31 @@ const ProviderTrustPanel = ({ providerData }: { providerData: any }) => {
 
       {certifications.length > 0 && (
         <div className="bg-white rounded-2xl border border-gray-100 p-4 shadow-sm">
-          <div className="flex items-center gap-2 mb-3"><Award className="w-4 h-4 text-[#0072D1]" /><h3 className="font-bold text-gray-900 text-sm">Certifications</h3></div>
+          <div className="flex items-center gap-2 mb-3"><Award className="w-4 h-4 text-[#0072D1]" /><h3 className="font-bold text-gray-900 text-sm">Certifications & Digital Badges</h3></div>
           <div className="space-y-3">
             {certifications.map((item: any, index: number) => (
-              <div key={item.id || index} className="rounded-xl border border-gray-100 bg-slate-50 p-3">
-                <p className="font-bold text-gray-900 text-xs">{item.title || 'Certification'}</p>
-                <p className="text-[11px] text-gray-600">Issued by {item.issuedBy || 'Unknown'}{item.issueDate ? ` • ${item.issueDate}` : ''}</p>
-                {item.description && <p className="text-[11px] text-gray-600 mt-2">{item.description}</p>}
-                {item.attachmentUrl && <a href={item.attachmentUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 mt-2 text-[11px] text-[#0072D1] font-semibold"><FileText className="w-3 h-3" /> View proof</a>}
+              <div key={item.id || index} className="rounded-xl border border-amber-200 bg-gradient-to-br from-white to-amber-50 p-4 shadow-sm">
+                <div className="flex items-start gap-3">
+                  <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+                    <Award className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-gray-900">{item.title || 'Certification'}</p>
+                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-amber-800">Digital credential</span>
+                    </div>
+                    <p className="mt-1 text-[11px] text-gray-600">
+                      Issued by {item.issuedBy || 'Unknown'}{item.issueDate ? ` • ${item.issueDate}` : ''}
+                    </p>
+                    {item.expiryDate && <p className="mt-1 text-[10px] text-gray-500">Expires {item.expiryDate}</p>}
+                    {item.description && <p className="mt-2 text-[11px] leading-relaxed text-gray-600">{item.description}</p>}
+                    {item.attachmentUrl && (
+                      <a href={item.attachmentUrl} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#0072D1] shadow-sm ring-1 ring-amber-200 hover:bg-amber-50">
+                        <FileText className="h-3 w-3" /> View credential
+                      </a>
+                    )}
+                  </div>
+                </div>
               </div>
             ))}
           </div>
@@ -1522,6 +1458,10 @@ const PublicProfile: React.FC = () => {
     { key: "posts", label: "Posts" },
     { key: "reviews", label: "Reviews" },
   ];
+  const MOBILE_TABS: { key: ProfileTab; label: string }[] = [
+    { key: "about", label: "About" },
+    ...TABS,
+  ];
 
   // Paginate posts (6 per page)
   const POSTS_PER_PAGE = 6;
@@ -1816,7 +1756,7 @@ const PublicProfile: React.FC = () => {
         </div>
 
         <div className="flex border-b border-gray-200">
-          {TABS.map((t) => (
+          {MOBILE_TABS.map((t) => (
             <button
               key={t.key}
               onClick={() => {
@@ -1835,6 +1775,12 @@ const PublicProfile: React.FC = () => {
         </div>
 
         <div className="px-4 pt-4 pb-12 space-y-4">
+          {tab === "about" && (
+            <div className="space-y-5">
+              <AboutPanel providerData={providerData} />
+              <ProviderTrustPanel providerData={providerData} />
+            </div>
+          )}
           {tab === "posts" && <PostsContent />}
           {tab === "reviews" && <ReviewsContent />}
         </div>

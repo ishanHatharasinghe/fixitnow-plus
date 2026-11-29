@@ -16,8 +16,8 @@ const VerifyYourIdPage = () => {
   // Keeping simple local state for the UI demonstration
   const [localData, setLocalData] = useState<IdVerificationFormData>({
     idNumber: serviceProviderData.idNumber || "",
-    frontImage: null,
-    backImage: null
+    frontImage: serviceProviderData.idFrontFile || null,
+    backImage: serviceProviderData.idBackFile || null
   });
 
   const [errors, setErrors] = useState<
@@ -62,35 +62,56 @@ const VerifyYourIdPage = () => {
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, files } = e.target;
     if (files?.[0]) {
-      setLocalData({
-        ...localData,
-        [name as keyof IdVerificationFormData]: files[0]
-      });
-      setErrors({ ...errors, [name as keyof IdVerificationFormData]: "" });
+      const field = name as "frontImage" | "backImage";
+      const file = files[0];
+      const allowedTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+      const error = !allowedTypes.includes(file.type)
+        ? "Choose a JPEG, PNG, WebP, or GIF image."
+        : file.size > 10 * 1024 * 1024
+          ? "Each ID image must be 10 MB or smaller."
+          : "";
+      if (error) {
+        setErrors((previous) => ({ ...previous, [field]: error }));
+        setTouched((previous) => ({ ...previous, [field]: true }));
+        return;
+      }
+      setLocalData((previous) => ({ ...previous, [field]: file }));
+      setErrors((previous) => ({ ...previous, [field]: "" }));
     }
   };
 
-  const handleDragOver = (e: React.DragEvent<HTMLDivElement>, type: string) => {
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>, type: "front" | "back") => {
     e.preventDefault();
     setDragOver({ ...dragOver, [type]: true });
   };
 
   const handleDragLeave = (
     e: React.DragEvent<HTMLDivElement>,
-    type: string
+    type: "front" | "back"
   ) => {
     e.preventDefault();
     setDragOver({ ...dragOver, [type]: false });
   };
 
-  const handleDrop = (e: React.DragEvent<HTMLDivElement>, type: string) => {
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>, type: "front" | "back") => {
     e.preventDefault();
     setDragOver({ ...dragOver, [type]: false });
     const file = e.dataTransfer.files[0];
     if (file) {
       const name = type === "front" ? "frontImage" : "backImage";
-      setLocalData({ ...localData, [name]: file });
-      setErrors({ ...errors, [name]: "" });
+      const allowedTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+      const error = !allowedTypes.includes(file.type)
+        ? "Choose a JPEG, PNG, WebP, or GIF image."
+        : file.size > 10 * 1024 * 1024
+          ? "Each ID image must be 10 MB or smaller."
+          : "";
+      if (error) {
+        setErrors((previous) => ({ ...previous, [name]: error }));
+        setTouched((previous) => ({ ...previous, [name]: true }));
+        return;
+      }
+      setLocalData((previous) => ({ ...previous, [name]: file }));
+      setErrors((previous) => ({ ...previous, [name]: "" }));
     }
   };
 
@@ -98,29 +119,17 @@ const VerifyYourIdPage = () => {
     setTouched({ ...touched, [field]: true });
   };
 
-  const handleNextPage = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    
-    // Simplified validation - only check ID number, NOT images
-    const newErrors: Partial<Record<keyof IdVerificationFormData, string>> = {};
-    if (!localData.idNumber.trim()) {
-      newErrors.idNumber = "ID number is required";
-    }
-    else if (localData.idNumber.length < 9) {
-      newErrors.idNumber = "Enter a valid ID number (min 9 characters)";
-    }
-    
+  const handleNextPage = () => {
+    const newErrors = validate();
     setErrors(newErrors);
-    setTouched({ ...touched, idNumber: true });
+    setTouched({ idNumber: true, frontImage: true, backImage: true });
 
     if (Object.keys(newErrors).length === 0) {
-      // Save ONLY idNumber to context (NO images as per requirement)
       updateServiceProviderData({
-        idNumber: localData.idNumber
-        // Do NOT save image files - user specified no image uploads
+        idNumber: localData.idNumber,
+        idFrontFile: localData.frontImage || undefined,
+        idBackFile: localData.backImage || undefined,
       });
-      
-      // Navigate to next step
       navigate('/signup/setup-image');
     }
   };
@@ -199,7 +208,7 @@ const VerifyYourIdPage = () => {
                     name="frontImage"
                     onChange={handleFileChange}
                     className="hidden"
-                    accept="image/*"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
                   />
                   <div
                     className={`text-4xl mb-2 transition-transform duration-300 ${
@@ -255,7 +264,7 @@ const VerifyYourIdPage = () => {
                     name="backImage"
                     onChange={handleFileChange}
                     className="hidden"
-                    accept="image/*"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
                   />
                   <div
                     className={`text-4xl mb-2 transition-transform duration-300 ${
@@ -296,10 +305,8 @@ const VerifyYourIdPage = () => {
               </button>
 
               <button
-                onClick={(e: any) =>
-                  handleNextPage(e as React.FormEvent<HTMLFormElement>)
-                }
-                type="submit"
+                onClick={handleNextPage}
+                type="button"
                 className="relative overflow-hidden w-full bg-[#0072D1] hover:bg-[#000000] text-white py-3 sm:py-4 rounded-2xl font-semibold text-lg transition-all duration-300 hover:scale-105 hover:shadow-lg group mb-4"
               >
                 <span className="relative z-10">Next Page</span>

@@ -29,6 +29,7 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
   const [success, setSuccess] = useState<boolean>(false);
+  const [isLoadingExistingReview, setIsLoadingExistingReview] = useState<boolean>(false);
   
   // Validation states
   const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState<boolean>(false);
@@ -43,21 +44,31 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
 
   useEffect(() => {
     if (isOpen && editingReviewId) {
-      // Load existing review for editing
+      let cancelled = false;
+      setIsLoadingExistingReview(true);
+      setExistingReview(null);
+      setError('');
       const loadExistingReview = async () => {
         try {
           const review = await reviewService.getReview(editingReviewId);
-          if (review) {
+          if (!cancelled && review) {
             setRating(review.rating);
             setComment(review.comment);
             setExistingReview(review);
+          } else if (!cancelled) {
+            setError('Review not found or you no longer have access to it.');
           }
         } catch (err) {
           console.error('Error loading review:', err);
+          if (!cancelled) setError('Could not load this review for editing.');
+        } finally {
+          if (!cancelled) setIsLoadingExistingReview(false);
         }
       };
-      loadExistingReview();
+      void loadExistingReview();
+      return () => { cancelled = true; };
     } else if (isOpen && !editingReviewId && currentUser) {
+      setIsLoadingExistingReview(false);
       // Check for existing review to prevent duplicates
       const checkExistingReview = async () => {
         try {
@@ -79,6 +90,8 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
         }
       };
       checkExistingReview();
+    } else {
+      setIsLoadingExistingReview(false);
     }
   }, [isOpen, editingReviewId, serviceProviderId, currentUser]);
 
@@ -94,6 +107,10 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
 
     if (!currentUser) {
       setError('You must be logged in to submit a review');
+      return;
+    }
+    if (editingReviewId && !existingReview) {
+      setError('The review is not ready to edit. Please wait and try again.');
       return;
     }
 
@@ -309,13 +326,17 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
               type="submit"
               disabled={
                 isLoading || 
+                isLoadingExistingReview ||
                 !isCharCountValid || 
                 (hasExistingReview && !editingReviewId) ||
+                (Boolean(editingReviewId) && !existingReview) ||
                 !currentUser
               }
               className="flex-1 px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed font-medium"
             >
-              {isLoading 
+              {isLoadingExistingReview
+                ? 'Loading review...'
+                : isLoading 
                 ? 'Submitting...' 
                 : editingReviewId 
                   ? 'Update Review' 

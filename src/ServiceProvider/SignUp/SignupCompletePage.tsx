@@ -1,24 +1,41 @@
 import React, { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import { supabase } from "../../lib/supabase";
 import logo from "../../assets/logo.png";
 
 const SignupCompletePage: React.FC = () => {
   const navigate = useNavigate();
+  const [needsEmailConfirmation, setNeedsEmailConfirmation] = React.useState(false);
+  const [sessionChecked, setSessionChecked] = React.useState(false);
+  const [sessionCheckFailed, setSessionCheckFailed] = React.useState(false);
 
   /**
-   * CRITICAL: When this component mounts, it displays the success message
-   * and automatically navigates to /profile after 3 seconds.
-   * The Firebase account and Firestore document were already created
-   * when the user clicked "Complete Setup" on the previous screen.
+   * Confirmed accounts can continue directly. Unconfirmed accounts stay here
+   * so the user can verify their email before opening the protected profile.
    */
   useEffect(() => {
-    // Auto-navigate to profile after exactly 3 seconds
-    const timer = setTimeout(() => {
-      navigate('/edit-profile');
-    }, 3000);
-
-    // Cleanup timer if component unmounts before navigation
-    return () => clearTimeout(timer);
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    void supabase.auth.getSession().then(({ data, error }) => {
+      if (error) throw error;
+      if (!active) return;
+      const needsConfirmation = !data.session;
+      setNeedsEmailConfirmation(needsConfirmation);
+      setSessionChecked(true);
+      if (!needsConfirmation) {
+        timer = setTimeout(() => navigate("/edit-profile"), 1500);
+      }
+    }).catch((error: unknown) => {
+      console.error("Could not check the new account session:", error);
+      if (active) {
+        setSessionCheckFailed(true);
+        setSessionChecked(true);
+      }
+    });
+    return () => {
+      active = false;
+      if (timer) clearTimeout(timer);
+    };
   }, [navigate]);
 
   return (
@@ -37,8 +54,23 @@ const SignupCompletePage: React.FC = () => {
           Completed
         </h1>
         <p className="font-poppins text-gray-600 text-sm font-medium mt-1 mb-6">
-          Account created successfully! Redirecting to profile...
+          {!sessionChecked
+            ? "Checking your account..."
+            : sessionCheckFailed
+              ? "Your account was created. Check your email for the confirmation link, then sign in to continue."
+              : needsEmailConfirmation
+                ? "Your account was created. Confirm your email using the link we sent; it will take you to Edit Profile."
+              : "Account created successfully! Redirecting to Edit Profile..."}
         </p>
+        {sessionChecked && (needsEmailConfirmation || sessionCheckFailed) && (
+          <button
+            type="button"
+            onClick={() => navigate("/welcomeback")}
+            className="rounded-xl bg-[#0072D1] px-5 py-3 font-semibold text-white hover:bg-black"
+          >
+            Go to Login
+          </button>
+        )}
       </div>
     </div>
   );

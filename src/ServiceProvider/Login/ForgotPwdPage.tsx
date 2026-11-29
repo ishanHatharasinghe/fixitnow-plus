@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Mail, ArrowLeft, CheckCircle, AlertCircle } from "lucide-react";
-import { sendPasswordResetEmail } from "firebase/auth";
-import { auth } from "../../firebase";
+import { supabase } from "../../lib/supabase";
 import { useNavigate } from "react-router-dom";
 import Img from "../../assets/Backgrounds/loginscreen2.png";
 
@@ -64,37 +63,17 @@ const ForgotPwdPage: React.FC = () => {
     }
 
     try {
-      await sendPasswordResetEmail(auth, email.trim());
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: `${window.location.origin}/reset-password`,
+      });
+      if (resetError) throw resetError;
       setMessage('Password reset email sent successfully! Please check your inbox.');
       setEmail('');
       // Note: We don't reveal whether the email exists or not for security reasons
-      // Firebase will not return an error if the email doesn't exist (for security)
-    } catch (err: any) {
+      // Supabase protects account enumeration for password reset requests.
+    } catch (err: unknown) {
       console.error('Password reset error:', err);
-      
-      // Handle specific Firebase error codes
-      switch (err.code) {
-        case 'auth/invalid-email':
-          setError('The email address is not valid. Please check and try again.');
-          break;
-        case 'auth/user-not-found':
-          // For security, we show a generic message even if user is not found
-          // This prevents email enumeration attacks
-          setMessage('If an account exists with this email, you will receive a password reset link.');
-          break;
-        case 'auth/too-many-requests':
-          setError('Too many attempts. Please try again later or contact support.');
-          break;
-        case 'auth/network-request-failed':
-          setError('Network error. Please check your internet connection and try again.');
-          break;
-        case 'auth/internal-error':
-          setError('An internal error occurred. Please try again later.');
-          break;
-        default:
-          setError('Failed to send password reset email. Please try again.');
-          break;
-      }
+      setError(err instanceof Error ? err.message : 'Failed to send password reset email. Please try again.');
     } finally {
       setLoading(false);
     }

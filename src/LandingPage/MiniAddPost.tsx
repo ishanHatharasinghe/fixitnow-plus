@@ -92,6 +92,9 @@ const AnimatedWord = ({ text, className, startDelay = 0 }: AnimatedWordProps) =>
 const ShareYourAdd = () => {
   const navigate = useNavigate();
   const { currentUser, userRole, userProfile, loading } = useAuth();
+  const canCreatePost = userRole === "service_provider"
+    && userProfile?.verification_status === "approved"
+    && userProfile.isVerified === true;
 
   const handleAddPostClick = () => {
     // If user is not logged in, navigate to select role page
@@ -103,7 +106,7 @@ const ShareYourAdd = () => {
     // If user is logged in, check their role + verification status
     if (userRole === "service_provider") {
       if (currentUser?.email && currentUser?.uid) {
-        // We use userProfile from AuthContext which is kept in sync with Firestore
+        // We use userProfile from AuthContext which is kept in sync with Supabase
         if (userProfile?.verification_status === "approved" && userProfile?.isVerified === true) {
           navigate("/add-post");
           return;
@@ -183,9 +186,11 @@ const ShareYourAdd = () => {
         </div>
 
         {/* Add Post Button — overlaid above fade */}
-        <div className="relative z-30 -mt-16">
-          <AddPostButton className="px-10 py-4 text-lg" iconSize="w-5 h-5" delay={2100} />
-        </div>
+        {canCreatePost && (
+          <div className="relative z-30 -mt-16">
+            <AddPostButton className="px-10 py-4 text-lg" iconSize="w-5 h-5" delay={2100} />
+          </div>
+        )}
       </div>
 
       {/* Mobile Layout */}
@@ -209,9 +214,11 @@ const ShareYourAdd = () => {
         </p>
 
         {/* Add Post Button */}
-        <div className="mb-8">
-          <AddPostButton className="px-8 py-3.5 text-base" iconSize="w-4 h-4" delay={1300} />
-        </div>
+        {canCreatePost && (
+          <div className="mb-8">
+            <AddPostButton className="px-8 py-3.5 text-base" iconSize="w-4 h-4" delay={1300} />
+          </div>
+        )}
 
         {/* Human image */}
         <div className="relative w-full flex justify-center">

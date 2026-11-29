@@ -6,11 +6,11 @@
  *    directly (email/displayName fallback) so it never passes undefined role,
  *    which was causing "Failed to start conversation" on the Message button.
  * 2. FIX #2 – deleteConversation now calls deleteConversationForMe() (soft-
- *    delete) instead of the hard-delete.  The conversation stays in Firestore
+ *    delete) instead of the hard-delete. The conversation stays in Supabase
  *    and the other participant still sees it.
  */
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import type { ReactNode } from 'react';
 import { useAuth } from './AuthContext';
 import {
@@ -133,9 +133,9 @@ export const MessagingProvider: React.FC<MessagingProviderProps> = ({ children }
    * Root cause of "Failed to start conversation":
    *  - The old code fell through to a minimal participant object when no
    *    currentUserData was passed, which sometimes had an undefined `role`.
-   *  - We now always fetch the full user profile from Firestore first so the
+   *  - We now always fetch the full user profile from Supabase first so the
    *    participant data is always complete and valid.
-   *  - If the Firestore fetch fails we fall back gracefully using Auth data.
+   *  - If the Supabase fetch fails we fall back gracefully using Auth data.
    */
   const startConversation = async (
     otherUserId: string,
@@ -235,7 +235,7 @@ export const MessagingProvider: React.FC<MessagingProviderProps> = ({ children }
     }
   };
 
-  const handleMarkAsRead = async (messageId: string) => {
+  const handleMarkAsRead = useCallback(async (messageId: string) => {
     if (!currentConversation?.id || !currentUser?.uid) return;
     try {
       await messagingService.markMessageAsRead(
@@ -246,13 +246,13 @@ export const MessagingProvider: React.FC<MessagingProviderProps> = ({ children }
     } catch (err) {
       console.error('[MessagingContext.handleMarkAsRead] Error:', err);
     }
-  };
+  }, [currentConversation?.id, currentUser?.uid]);
 
   /**
    * FIX #2 – Soft-delete ("Delete for me") instead of hard-delete.
    *
    * Calls deleteConversationForMe() which adds the user's UID to `deletedBy`.
-   * The conversation stays in Firestore; the other participant is unaffected.
+   * The conversation stays in Supabase; the other participant is unaffected.
    * The listenToConversations listener already filters out docs where the
    * current user is in `deletedBy`, so it disappears from their inbox instantly.
    */

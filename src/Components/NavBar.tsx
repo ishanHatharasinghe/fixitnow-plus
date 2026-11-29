@@ -23,6 +23,7 @@ import {
   Calendar,
   Clock,
   AlertCircle,
+  Star,
 } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import MessagingUI from "./MessagingUI";
@@ -55,6 +56,9 @@ const Navbar: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { currentUser, userProfile, userRole, signOut, loading } = useAuth();
+  const canCreatePost = userRole === "service_provider"
+    && userProfile?.verification_status === "approved"
+    && userProfile.isVerified === true;
 
   const dropdownRef = useRef<HTMLDivElement>(null);
   const profileButtonRef = useRef<HTMLButtonElement>(null);
@@ -73,9 +77,30 @@ const Navbar: React.FC = () => {
     return () => unsub();
   }, [currentUser?.uid]);
 
+  useEffect(() => {
+    const handleOpenConversation = (event: Event) => {
+      const { conversationId } = (event as CustomEvent<{ conversationId?: string }>).detail ?? {};
+      if (!conversationId) return;
+      setSelectedConversationId(conversationId);
+      setIsMessagingOpen(true);
+    };
+
+    window.addEventListener("fixitnow:open-conversation", handleOpenConversation);
+    return () => window.removeEventListener("fixitnow:open-conversation", handleOpenConversation);
+  }, []);
+
   const unreadCount = notifications.filter((n) => !n.read).length;
+  const unreadMessageCount = notifications.filter((n) => n.type === "new_message" && !n.read).length;
   const latestNotifications = notifications.slice(0, 10);
   const olderNotifications = notifications.slice(10);
+
+  const handleOpenMessages = useCallback(() => {
+    setIsMessagingOpen(true);
+    if (!currentUser?.uid || unreadMessageCount === 0) return;
+    void notificationService.markMessageNotificationsAsRead(currentUser.uid).catch((err) => {
+      console.error("Failed to mark message notifications as read:", err);
+    });
+  }, [currentUser?.uid, unreadMessageCount]);
 
   useEffect(() => {
     if (!isNotifOpen) {
@@ -123,37 +148,46 @@ const Navbar: React.FC = () => {
 
   const handleNotifItemClick = useCallback(async (notif: AppNotification) => {
     if (notif.read === false) {
-      try {
-        await notificationService.markAsRead(notif.id);
-      } catch (err) {
-        console.error("Failed to mark as read:", err);
-      }
+      void notificationService.markAsRead(notif.id).catch((err) => {
+      console.error("Failed to mark as read:", err);
+      });
     }
 
-    // Close the notification drawer first
     setIsNotifOpen(false);
 
-    // Small delay to ensure the drawer closes before navigation
-    setTimeout(() => {
-      if (notif.type === "new_message" && notif.conversationId) {
-        setSelectedConversationId(notif.conversationId);
-        setIsMessagingOpen(true);
-        return;
-      }
-
-      if (notif.type === "post_approved" || notif.type === "post_declined" || notif.type === "provider_verified" || notif.type === "provider_rejected") {
-        navigate(userRole === 'admin' ? "/profile" : "/profile");
-        return;
-      }
-
-      if (notif.type === "booking_approved" || notif.type === "booking_declined" || notif.type === "booking_request" || notif.type === "booking_cancelled" || notif.type === "booking_reminder" || notif.type === "booking_overdue") {
-        navigate("/bookings");
-        return;
-      }
-
-      // Default fallback
+    if (notif.type === "new_message") {
+      if (notif.conversationId) {
+      setSelectedConversationId(notif.conversationId);
+      setIsMessagingOpen(true);
+      } else {
       navigate("/profile");
-    }, 150);
+      }
+      return;
+    }
+
+    if (notif.type.startsWith("booking_")) {
+      navigate("/bookings");
+      return;
+    }
+
+    if (notif.type.startsWith("post_") || notif.type.startsWith("provider_")) {
+      navigate("/profile", {
+        state: {
+          tab: notif.type.startsWith("post_") ? "posts" : "about",
+          postId: notif.postId,
+        },
+      });
+      return;
+    }
+
+    if (notif.type.startsWith("review_")) {
+      navigate("/profile", {
+        state: {
+          tab: "reviews",
+          reviewId: notif.postId,
+        },
+      });
+    }
   }, [navigate]);
 
   // Handle click outside for desktop notifications
@@ -485,11 +519,11 @@ const Navbar: React.FC = () => {
           path: "/profile",
         },
         baseLink.findService,
-        {
+        ...(canCreatePost ? [{
           label: "Add Post",
           icon: Plus,
           path: "/add-post",
-        },
+        }] : []),
         {
           label: "Pending Posts",
           icon: Eye,
@@ -517,35 +551,46 @@ const Navbar: React.FC = () => {
     if (type === "provider_verified") return <RiVerifiedBadgeFill className="w-4 h-4 text-green-600" />;
     if (type === "post_approved") return <CircleCheck className="w-4 h-4 text-green-600" />;
     if (type === "booking_approved") return <CalendarCheck className="w-4 h-4 text-green-600" />;
+    if (type === "booking_completed") return <CheckCheck className="w-4 h-4 text-emerald-600" />;
     if (type === "booking_reminder") return <Clock className="w-4 h-4 text-amber-600" />;
     if (type === "booking_overdue") return <AlertCircle className="w-4 h-4 text-red-600" />;
     if (type === "booking_request") return <BookUp className="w-4 h-4 text-purple-600" />;
+    if (type === "booking_cancelled") return <X className="w-4 h-4 text-orange-600" />;
     if (type === "new_message") return <MessageSquareWarning className="w-4 h-4 text-blue-600" />;
-    if (type === "post_declined" || type === "booking_declined" || type === "provider_rejected") return <BadgeX className="w-4 h-4 text-red-500" />;
+    if (type === "provider_rejected") return <User className="w-4 h-4 text-rose-600" />;
+    if (type === "post_declined") return <BadgeX className="w-4 h-4 text-red-500" />;
+    if (type === "booking_declined") return <Calendar className="w-4 h-4 text-red-500" />;
+    if (type === "review_received") return <Star className="w-4 h-4 text-yellow-500" />;
+    if (type === "review_approved") return <Star className="w-4 h-4 text-emerald-600" />;
+    if (type === "review_rejected") return <Star className="w-4 h-4 text-red-500" />;
     return <BadgeX className="w-4 h-4 text-red-500" />;
   };
 
   const getNotifIconBg = (type: string) => {
-    if (type === "post_approved" || type === "booking_approved" || type === "provider_verified") return "bg-green-100";
+    if (type === "provider_verified" || type === "post_approved" || type === "booking_approved") return "bg-green-100";
+    if (type === "booking_completed" || type === "review_approved") return "bg-emerald-100";
     if (type === "booking_reminder") return "bg-amber-100";
-    if (type === "booking_overdue") return "bg-red-100";
+    if (type === "booking_overdue" || type === "booking_declined" || type === "post_declined" || type === "provider_rejected" || type === "review_rejected") return "bg-red-100";
     if (type === "booking_request") return "bg-purple-100";
+    if (type === "booking_cancelled") return "bg-orange-100";
     if (type === "new_message") return "bg-blue-100";
-    if (type === "post_declined" || type === "booking_declined" || type === "provider_rejected") return "bg-red-100";
+    if (type === "review_received") return "bg-yellow-100";
     return "bg-red-100";
   };
 
   const getNotifActionLabel = (type: string) => {
     if (type === "new_message") return "Open conversation";
-    if (type === "booking_request" || type === "booking_reminder" || type === "booking_overdue") return "View appointment";
-    if (type === "post_approved" || type === "booking_approved") return "View details";
-    if (type === "post_declined" || type === "booking_declined") return "View details";
+    if (type.startsWith("booking_")) return "View appointment";
+    if (type.startsWith("post_")) return "View post";
+    if (type.startsWith("provider_")) return "View account";
+    if (type.startsWith("review_")) return "View review";
     return "View details";
   };
 
   const getNotifActionIcon = (type: string) => {
     if (type === "new_message") return <MessageSquareWarning className="w-3 h-3" />;
     if (type === "booking_request") return <BookUp className="w-3 h-3" />;
+    if (type.startsWith("review_")) return <Star className="w-3 h-3" />;
     return <ChevronRight className="w-3 h-3" />;
   };
 
@@ -662,8 +707,14 @@ const Navbar: React.FC = () => {
                 ? "text-amber-600 group-hover:text-amber-700"
                 : notif.type === "booking_overdue"
                 ? "text-red-500 group-hover:text-red-700"
-                : notif.type === "post_approved" || notif.type === "booking_approved"
+                : notif.type === "booking_cancelled"
+                ? "text-orange-500 group-hover:text-orange-700"
+                : notif.type === "post_approved" || notif.type === "provider_verified" || notif.type === "booking_approved"
                 ? "text-green-500 group-hover:text-green-700"
+                : notif.type === "booking_completed" || notif.type === "review_approved"
+                ? "text-emerald-500 group-hover:text-emerald-700"
+                : notif.type === "review_received"
+                ? "text-yellow-600 group-hover:text-yellow-700"
                 : "text-red-400 group-hover:text-red-600"
             }`}
           >
@@ -948,7 +999,7 @@ const Navbar: React.FC = () => {
 
                 
 
-                {(userRole === "service_provider" ) && (
+                {canCreatePost && (
                   <button
                     className="relative overflow-hidden flex items-center gap-1.5 bg-[#0072D1] text-white px-4 py-2 rounded-lg font-semibold text-sm shadow-sm transition-all duration-300 hover:bg-[#005baa] hover:shadow-md hover:shadow-[#0072D1]/20 active:scale-95 group"
                     onClick={() => navigate("/add-post")}
@@ -971,11 +1022,16 @@ const Navbar: React.FC = () => {
 
                 {currentUser && (
                   <button
-                    onClick={() => setIsMessagingOpen(true)}
-                    className="w-10 h-10 flex items-center justify-center rounded-xl bg-gray-100 hover:bg-[#0072D1]/10 hover:text-[#0072D1] transition-all duration-200 active:scale-95 group"
-                    aria-label="Messages"
+                    onClick={handleOpenMessages}
+                    className="relative w-10 h-10 flex items-center justify-center rounded-xl bg-gray-100 hover:bg-[#0072D1]/10 hover:text-[#0072D1] transition-all duration-200 active:scale-95 group"
+                    aria-label={unreadMessageCount ? `Messages, ${unreadMessageCount} unread` : "Messages"}
                   >
                     <MessageSquare className="w-[18px] h-[18px] text-gray-500 group-hover:text-[#0072D1] transition-colors" />
+                    {unreadMessageCount > 0 && (
+                      <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] bg-[#FF5A00] text-white text-[10px] font-black rounded-full flex items-center justify-center px-1 leading-none shadow-sm">
+                        {unreadMessageCount > 99 ? "99+" : unreadMessageCount}
+                      </span>
+                    )}
                   </button>
                 )}
 
@@ -1140,11 +1196,16 @@ const Navbar: React.FC = () => {
 
               {currentUser && (
                 <button
-                  onClick={() => setIsMessagingOpen(true)}
-                  className="w-9 h-9 flex items-center justify-center rounded-xl bg-gray-100 hover:bg-[#0072D1]/10 transition-all duration-200 active:scale-95"
-                  aria-label="Messages"
+                  onClick={handleOpenMessages}
+                  className="relative w-9 h-9 flex items-center justify-center rounded-xl bg-gray-100 hover:bg-[#0072D1]/10 transition-all duration-200 active:scale-95"
+                  aria-label={unreadMessageCount ? `Messages, ${unreadMessageCount} unread` : "Messages"}
                 >
                   <MessageSquare className="w-[17px] h-[17px] text-gray-600" />
+                  {unreadMessageCount > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-[16px] bg-[#FF5A00] text-white text-[9px] font-black rounded-full flex items-center justify-center px-0.5 leading-none shadow-sm">
+                      {unreadMessageCount > 99 ? "99+" : unreadMessageCount}
+                    </span>
+                  )}
                 </button>
               )}
 
@@ -1255,7 +1316,7 @@ const Navbar: React.FC = () => {
                   <div className="absolute inset-0 bg-white/20 transform -skew-x-12 -translate-x-full group-hover:translate-x-full transition-transform duration-700" />
                 </button>
 
-                {(userRole === "service_provider" || userRole === "admin") && (
+                {canCreatePost && (
                   <button
                     className="menu-item-slide relative overflow-hidden flex items-center gap-3 w-full bg-gradient-to-r from-[#0072D1] to-[#1E8FE8] text-white px-4 py-3 rounded-xl font-semibold text-sm transition-all duration-300 active:scale-[0.98] group shadow-sm shadow-[#0072D1]/20"
                     style={{ animationDelay: "150ms" }}

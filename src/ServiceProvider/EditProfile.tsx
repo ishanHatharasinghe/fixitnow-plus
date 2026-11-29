@@ -2,9 +2,7 @@ import React, { useState, useRef, useEffect } from "react";
 import { useAuth } from "../contexts/AuthContext";
 import { userService } from "../services/userService";
 import { useNavigate } from "react-router-dom";
-import { updatePassword, EmailAuthProvider, reauthenticateWithCredential } from "firebase/auth";
-import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
-import { storage } from "../firebase";
+import { supabase } from "../lib/supabase";
 import {
   User,
   Mail,
@@ -113,13 +111,6 @@ const emptyProject = () => ({
   status: "completed",
 });
 
-const uploadToStorage = async (file: File, uid: string, folder: string) => {
-  const safeName = (file.name || "document").replace(/\s+/g, "-").toLowerCase();
-  const storageRef = ref(storage, `provider-profile/${uid}/${folder}/${Date.now()}-${safeName}`);
-  const snapshot = await uploadBytes(storageRef, file);
-  return getDownloadURL(snapshot.ref);
-};
-
 // ─── Save Button ──────────────────────────────────────────────────────────────
 
 const SaveBtn = ({ label, loading, onClick }: { label: string; loading?: boolean; onClick: () => void }) => (
@@ -195,23 +186,40 @@ const PersonalInfoSection = ({
   formData,
   handleInputChange,
   handleSavePersonal,
+  onAvatarFile,
+  onCoverFile,
+  onIdImageFile,
   loading,
   saving
 }: {
   formData: any;
   handleInputChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void;
   handleSavePersonal: () => void;
+  onAvatarFile: (file: File) => void;
+  onCoverFile: (file: File) => void;
+  onIdImageFile: (side: "front" | "back", file: File) => void;
   loading: boolean;
   saving: boolean;
 }) => {
   const avatarRef = useRef<HTMLInputElement>(null);
-  const [avatarSrc, setAvatarSrc] = useState<string | null>(null);
-  const [frontId, setFrontId] = useState<string | null>(null);
-  const [backId, setBackId] = useState<string | null>(null);
+  const [avatarSrc, setAvatarSrc] = useState<string | null>(formData.profilePicture || null);
+  const [coverSrc, setCoverSrc] = useState<string | null>(formData.coverImage || null);
+  const [frontId, setFrontId] = useState<string | null>(formData.idFrontImage || null);
+  const [backId, setBackId] = useState<string | null>(formData.idBackImage || null);
+
+  useEffect(() => {
+    setAvatarSrc(formData.profilePicture || null);
+    setCoverSrc(formData.coverImage || null);
+    setFrontId(formData.idFrontImage || null);
+    setBackId(formData.idBackImage || null);
+  }, [formData.profilePicture, formData.coverImage, formData.idFrontImage, formData.idBackImage]);
 
   const handleAvatar = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
-    if (f) setAvatarSrc(URL.createObjectURL(f));
+    if (f) {
+      setAvatarSrc(URL.createObjectURL(f));
+      onAvatarFile(f);
+    }
   };
 
   if (loading) {
@@ -272,6 +280,20 @@ const PersonalInfoSection = ({
 
         {/* Form fields grid */}
         <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="md:col-span-2">
+            <label className={labelCls}>Profile Cover Image</label>
+            <ImageUploadSlot
+              label="Upload cover image"
+              preview={coverSrc}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) {
+                  setCoverSrc(URL.createObjectURL(file));
+                  onCoverFile(file);
+                }
+              }}
+            />
+          </div>
           <div>
             <label className={labelCls}>First Name</label>
             <input
@@ -421,7 +443,10 @@ const PersonalInfoSection = ({
                 preview={frontId}
                 onChange={(e) => {
                   const f = e.target.files?.[0];
-                  if (f) setFrontId(URL.createObjectURL(f));
+                  if (f) {
+                    setFrontId(URL.createObjectURL(f));
+                    onIdImageFile("front", f);
+                  }
                 }}
               />
               <ImageUploadSlot
@@ -429,7 +454,10 @@ const PersonalInfoSection = ({
                 preview={backId}
                 onChange={(e) => {
                   const f = e.target.files?.[0];
-                  if (f) setBackId(URL.createObjectURL(f));
+                  if (f) {
+                    setBackId(URL.createObjectURL(f));
+                    onIdImageFile("back", f);
+                  }
                 }}
               />
             </div>
@@ -499,15 +527,15 @@ const EmailPasswordSection = ({
     try {
       setIsUpdating(true);
 
-      // Re-authenticate the user with their current credentials
-      const credential = EmailAuthProvider.credential(
-        currentUser.email,
-        currentPassword
-      );
-      await reauthenticateWithCredential(currentUser, credential);
+      const { error: verifyError } = await supabase.auth.signInWithPassword({
+        email: currentUser.email,
+        password: currentPassword,
+      });
+      if (verifyError) throw verifyError;
 
       // Update the password
-      await updatePassword(currentUser, newPassword);
+      const { error: passwordError } = await supabase.auth.updateUser({ password: newPassword });
+      if (passwordError) throw passwordError;
 
       // Clear the form
       setCurrentPassword("");
@@ -520,12 +548,11 @@ const EmailPasswordSection = ({
       console.error("Error code:", err?.code);
       console.error("Error message:", err?.message);
       
-      // Firebase Auth error codes for password operations
       const errorCode = err?.code || err?.message || "";
       
       if (errorCode.includes('wrong-password') || errorCode.includes('invalid-credential')) {
         onError("Current password is incorrect");
-      } else if (errorCode.includes('requires-recent-login') || errorCode.includes('auth/requires-recent-login')) {
+      } else if (errorCode.includes('reauthentication') || errorCode.includes('session_not_found')) {
         onError("For security, please log out and log in again to change your password");
       } else if (errorCode.includes('weak-password')) {
         onError("Password is too weak. Please choose a stronger password (min 6 characters)");
@@ -533,7 +560,7 @@ const EmailPasswordSection = ({
         onError("Invalid password format. Please try again");
       } else if (errorCode.includes('user-not-found') || errorCode.includes('user-mismatch')) {
         onError("User authentication error. Please log in again");
-      } else if (errorCode.includes('network-request-failed')) {
+      } else if (errorCode.includes('network-request-failed') || errorCode.includes('fetch')) {
         onError("Network error. Please check your connection and try again");
       } else {
         // Log the full error for debugging
@@ -827,14 +854,16 @@ const AdvancedProfileSection = ({
   const handleUpload = async (file: File, section: string, index: number, field: string) => {
     if (!file) return;
     try {
-      const url = await uploadToStorage(file, (profile.uid || "user"), section);
-      updateSection(section as any, index, field, url);
-      if (field === "attachmentUrl") {
-        updateSection(section as any, index, "attachmentName", file.name);
-      }
-      if (field === "coverImage") {
-        updateSection(section as any, index, "coverImage", url);
-      }
+      if (!profile.uid) throw new Error("Sign in before uploading profile files.");
+      const url = await userService.uploadPublicMedia(profile.uid, file, section);
+      const sectionKey = section as "education" | "certifications" | "experience" | "projects";
+      const next = [...(profile[sectionKey] || [])];
+      next[index] = {
+        ...next[index],
+        [field]: url,
+        ...(field === "attachmentUrl" ? { attachmentName: file.name } : {}),
+      };
+      onChange({ ...profile, [sectionKey]: next });
     } catch (error) {
       console.error("Upload error:", error);
       alert("File upload failed. Please try again.");
@@ -1115,6 +1144,10 @@ const EditProfile: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [success, setSuccess] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [coverFile, setCoverFile] = useState<File | null>(null);
+  const [frontIdFile, setFrontIdFile] = useState<File | null>(null);
+  const [backIdFile, setBackIdFile] = useState<File | null>(null);
 
   const [formData, setFormData] = useState({
     uid: "",
@@ -1130,6 +1163,10 @@ const EditProfile: React.FC = () => {
     division: "",
     postalCode: "",
     nic: "",
+    profilePicture: "",
+    coverImage: "",
+    idFrontImage: "",
+    idBackImage: "",
     bio: "",
     availableServices: [] as string[],
     education: [] as any[],
@@ -1179,6 +1216,10 @@ const EditProfile: React.FC = () => {
             division: addressParts.division || (userData as any).division || "",
             postalCode: addressParts.postalCode || (userData as any).postalCode || "",
             nic: userData.nic || "",
+            profilePicture: userData.profilePicture || "",
+            coverImage: userData.coverImage || "",
+            idFrontImage: userData.idFrontImage || "",
+            idBackImage: userData.idBackImage || "",
             bio: userData.bio || "",
             availableServices: userData.availableServices || [],
             education: Array.isArray(userData.education) ? userData.education : [],
@@ -1255,6 +1296,18 @@ const EditProfile: React.FC = () => {
       const fullAddress = [formData.postalCode, formData.street, formData.city, formData.division, formData.country]
         .filter(Boolean)
         .join(", ");
+      const profilePicture = avatarFile
+        ? await userService.uploadPublicMedia(currentUser.uid, avatarFile, "profile")
+        : formData.profilePicture;
+      const coverImage = coverFile
+        ? await userService.uploadPublicMedia(currentUser.uid, coverFile, "cover")
+        : formData.coverImage;
+      const idFrontImage = frontIdFile
+        ? await userService.uploadPrivateVerificationImage(currentUser.uid, "front", frontIdFile)
+        : undefined;
+      const idBackImage = backIdFile
+        ? await userService.uploadPrivateVerificationImage(currentUser.uid, "back", backIdFile)
+        : undefined;
 
       // Validation is handled inside userService.updatePersonalInfo — no need to repeat it here.
       // We write BOTH schema variants (displayName + firstName, nic + idNumber) so that
@@ -1274,8 +1327,17 @@ const EditProfile: React.FC = () => {
         nic:          formData.nic,
         idNumber:     formData.nic,
         bio:          formData.bio,
+        profilePicture,
+        coverImage,
+        ...(idFrontImage ? { idFrontImage } : {}),
+        ...(idBackImage ? { idBackImage } : {}),
       });
 
+      setFormData((previous) => ({ ...previous, profilePicture, coverImage }));
+      setAvatarFile(null);
+      setCoverFile(null);
+      setFrontIdFile(null);
+      setBackIdFile(null);
       setSuccess("Personal information updated successfully!");
       setTimeout(() => setSuccess(null), 3000);
     } catch (err) {
@@ -1435,6 +1497,12 @@ const EditProfile: React.FC = () => {
             formData={formData}
             handleInputChange={handleInputChange}
             handleSavePersonal={handleSavePersonal}
+            onAvatarFile={setAvatarFile}
+            onCoverFile={setCoverFile}
+            onIdImageFile={(side, file) => {
+              if (side === "front") setFrontIdFile(file);
+              else setBackIdFile(file);
+            }}
             loading={loading}
             saving={saving}
           />

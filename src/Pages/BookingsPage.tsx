@@ -7,8 +7,6 @@ import { notificationService } from "../services/notificationService";
 import { useToast } from "../contexts/ToastContext";
 import { userService } from "../services/userService";
 import { slugify } from "../services/searchService";
-import { db } from "../firebase";
-import { collection, getDocs, query, where, doc, getDoc } from "firebase/firestore";
 import { MessageSquare, User } from "lucide-react";
 import MessagingUI from "../Components/MessagingUI";
 import BookingCalendar from "../Components/BookingCalendar";
@@ -79,9 +77,8 @@ const BookingsPage: React.FC = () => {
     try {
       const names: Record<string, string> = {};
       for (const providerId of missingIds) {
-        const docSnap = await getDoc(doc(db, "users", providerId));
-        if (!docSnap.exists()) continue;
-        const data = docSnap.data() as any;
+        const data = await userService.getUser(providerId);
+        if (!data) continue;
         names[providerId] =
           [data.firstName, data.lastName].filter(Boolean).join(" ") ||
           data.displayName ||
@@ -103,9 +100,8 @@ const BookingsPage: React.FC = () => {
     try {
       const names: Record<string, string> = {};
       for (const customerId of missingIds) {
-        const docSnap = await getDoc(doc(db, "users", customerId));
-        if (!docSnap.exists()) continue;
-        const data = docSnap.data() as any;
+        const data = await userService.getUser(customerId);
+        if (!data) continue;
         names[customerId] =
           [data.firstName, data.lastName].filter(Boolean).join(" ") ||
           data.displayName ||

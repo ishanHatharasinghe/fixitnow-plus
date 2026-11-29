@@ -1,8 +1,6 @@
 import { useState } from "react";
 import { Mail, Lock, Eye, EyeOff } from "lucide-react";
-import { signInWithEmailAndPassword } from "firebase/auth";
-import { auth, db } from "../../firebase";
-import { doc, getDoc } from "firebase/firestore";
+import { supabase } from "../../lib/supabase";
 import { useNavigate } from "react-router-dom";
 import Img from "../../assets/Backgrounds/loginscreen.png";
 
@@ -12,6 +10,9 @@ const WelcomeBackPage = () => {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [needsEmailConfirmation, setNeedsEmailConfirmation] = useState(false);
+  const [resendingConfirmation, setResendingConfirmation] = useState(false);
+  const [resendMessage, setResendMessage] = useState('');
   const navigate = useNavigate();
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -20,36 +21,67 @@ const WelcomeBackPage = () => {
     setError('');
 
     try {
-      const credential = await signInWithEmailAndPassword(auth, email, password);
+      const { data, error: signInError } = await supabase.auth.signInWithPassword({
+        email: email.trim().toLowerCase(),
+        password,
+      });
+      if (signInError) throw signInError;
 
-      const profileSnap = await getDoc(doc(db, "users", credential.user.uid));
-      const isAdmin = credential.user.email === "ishanhatharasinghe222@gmail.com";
-      const role = isAdmin
-        ? "admin"
-        : (profileSnap.data()?.role as "seeker" | "service_provider" | undefined);
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", data.user.id)
+        .single();
+      if (profileError) throw profileError;
+      const role = profile.role as "seeker" | "service_provider" | "admin";
 
-      if (role === "admin" || isAdmin) {
+      if (role === "admin") {
         navigate("/admin/dashboard", { replace: true });
       } else if (role === "service_provider") {
         navigate("/profile", { replace: true });
       } else {
         navigate("/", { replace: true });
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Login error:', err);
-      if (err.code === 'auth/invalid-credential') {
+      const message = err instanceof Error ? err.message : '';
+      const code = err instanceof Error && 'code' in err ? String(err.code) : '';
+      if (code === 'email_not_confirmed' || message.toLowerCase().includes('email not confirmed')) {
+        setNeedsEmailConfirmation(true);
+        setError('Please confirm your email using the link sent to your inbox before logging in.');
+      } else if (message.toLowerCase().includes('invalid login credentials')) {
         setError('Invalid email or password. Please try again.');
-      } else if (err.code === 'auth/user-not-found') {
-        setError('No account found with this email. Please sign up first.');
-      } else if (err.code === 'auth/wrong-password') {
-        setError('Incorrect password. Please try again.');
-      } else if (err.code === 'auth/user-disabled') {
-        setError('This account has been disabled. Please contact support.');
       } else {
-        setError('Login failed. Please check your internet connection and try again.');
+        setError(message || 'Login failed. Please check your internet connection and try again.');
       }
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResendConfirmation = async () => {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail) {
+      setError('Enter your email address first.');
+      return;
+    }
+
+    setResendingConfirmation(true);
+    setError('');
+    setResendMessage('');
+    try {
+      const { error: resendError } = await supabase.auth.resend({
+        type: 'signup',
+        email: normalizedEmail,
+        options: { emailRedirectTo: `${window.location.origin}/edit-profile` },
+      });
+      if (resendError) throw resendError;
+      setResendMessage('Confirmation email sent. Check your inbox and spam folder.');
+    } catch (err: unknown) {
+      console.error('Could not resend confirmation email:', err);
+      setError(err instanceof Error ? err.message : 'Could not resend the confirmation email.');
+    } finally {
+      setResendingConfirmation(false);
     }
   };
 
@@ -90,7 +122,11 @@ const WelcomeBackPage = () => {
                   type="email"
                   name="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    setNeedsEmailConfirmation(false);
+                    setResendMessage('');
+                  }}
                   className="w-full pl-12 sm:pl-14 pr-4 sm:pr-6 py-3 sm:py-4 rounded-2xl bg-gray-50/80 backdrop-blur-sm border-2 border-[#0072D1]/30 focus:border-[#3ABBD0] focus:outline-none focus:ring-4 focus:ring-[#3ABBD0]/20 transition-all duration-300 group-hover:border-[#3ABBD0]/50"
                   placeholder="Enter your email"
                   required
@@ -143,6 +179,19 @@ const WelcomeBackPage = () => {
                 <div className="mt-3 p-3 bg-red-50 border border-red-200 rounded-lg">
                   <p className="text-red-600 text-sm">{error}</p>
                 </div>
+              )}
+              {needsEmailConfirmation && (
+                <button
+                  type="button"
+                  onClick={handleResendConfirmation}
+                  disabled={resendingConfirmation}
+                  className="mt-3 text-sm font-semibold text-[#0072D1] hover:underline disabled:opacity-50"
+                >
+                  {resendingConfirmation ? 'Sending confirmation...' : 'Resend confirmation email'}
+                </button>
+              )}
+              {resendMessage && (
+                <p className="mt-2 text-sm text-green-700">{resendMessage}</p>
               )}
             </div>
 
