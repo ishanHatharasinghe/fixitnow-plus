@@ -1263,7 +1263,10 @@ const RatingSummary = ({
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 const PublicProfile: React.FC = () => {
-  const { serviceProviderId } = useParams<{ serviceProviderId: string }>();
+  const { serviceProviderId: profileRouteParam } = useParams<{ serviceProviderId: string }>();
+  const serviceProviderId =
+    profileRouteParam?.match(/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i)?.[1] ??
+    profileRouteParam;
   const { currentUser, userRole, userProfile } = useAuth();
   const navigate = useNavigate();
   const [tab, setTab] = useState<ProfileTab>("posts");
@@ -1446,6 +1449,33 @@ const PublicProfile: React.FC = () => {
         .filter(Boolean)
         .join(" ") || "Unnamed Provider"
     : "";
+
+  const firstName = (providerData?.firstName || providerData?.displayName || "").trim();
+  const lastName = (providerData?.lastName || "").trim();
+  const profileName = [
+    firstName,
+    ...(lastName && !firstName.toLowerCase().split(/\s+/).includes(lastName.toLowerCase())
+      ? [lastName]
+      : []),
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const profileSlug =
+    profileName
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "provider";
+
+  useEffect(() => {
+    if (!serviceProviderId || !providerData) return;
+
+    const canonicalPath = `/public-profile/${profileSlug}-${serviceProviderId}`;
+    if (window.location.pathname !== canonicalPath) {
+      navigate(canonicalPath, { replace: true });
+    }
+  }, [navigate, providerData, profileSlug, serviceProviderId]);
 
   // Get all services from both field names
   const allServices = providerData?.availableServices || providerData?.services || [];
