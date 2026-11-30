@@ -60,6 +60,8 @@ function ProfileRouteGate() {
 // Renders the app routes and shared providers.
 function App() {
   const [showPreloader, setShowPreloader] = useState(true);
+  const { pathname } = useLocation();
+  const isPasswordRecoveryRoute = pathname === "/forgot-password";
 
   useEffect(() => {
     let cancelled = false;
@@ -101,9 +103,9 @@ function App() {
         <SignupProvider>
           <ToastProvider>
             <ScrollToTop />
-            <AppointmentReminderMonitor />
+            {!isPasswordRecoveryRoute && <AppointmentReminderMonitor />}
             <div className="App min-h-screen flex flex-col">
-              <NavBar />
+              {!isPasswordRecoveryRoute && <NavBar />}
             <main className="flex-1">
               <Routes>
 

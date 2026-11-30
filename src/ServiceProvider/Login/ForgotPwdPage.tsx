@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { AlertCircle, ArrowLeft, CheckCircle, Lock, Mail } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabase";
@@ -14,9 +14,41 @@ const ForgotPwdPage: React.FC = () => {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [preparing, setPreparing] = useState(true);
+  const [canStartReset, setCanStartReset] = useState(false);
   const [error, setError] = useState("");
   const codeInputs = useRef<Array<HTMLInputElement | null>>([]);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const prepareForPasswordReset = async () => {
+      try {
+        const { data, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError) throw sessionError;
+
+        if (data.session) {
+          const { error: signOutError } = await supabase.auth.signOut({ scope: "local" });
+          if (signOutError) throw signOutError;
+        }
+
+        if (!cancelled) setCanStartReset(true);
+      } catch (err: unknown) {
+        console.error("Could not clear the existing session before password reset:", err);
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Could not prepare password reset. Please try again.");
+        }
+      } finally {
+        if (!cancelled) setPreparing(false);
+      }
+    };
+
+    void prepareForPasswordReset();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleSendCode = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -198,15 +230,15 @@ const ForgotPwdPage: React.FC = () => {
                     placeholder="Enter your email address"
                     autoComplete="email"
                     required
-                    disabled={loading}
+                    disabled={loading || preparing || !canStartReset}
                   />
                 </div>
                 <button
                   type="submit"
-                  disabled={loading}
+                  disabled={loading || preparing || !canStartReset}
                   className="w-full bg-[#0072D1] hover:bg-[#000000] text-white py-3 sm:py-4 rounded-2xl font-semibold text-lg transition-colors disabled:opacity-50"
                 >
-                  {loading ? "Sending code..." : "Send Verification Code"}
+                  {preparing ? "Preparing..." : loading ? "Sending code..." : "Send Verification Code"}
                 </button>
               </form>
             )}
