@@ -10,6 +10,7 @@ interface ImagePreviewModalProps {
   onClose: () => void;
 }
 
+// Shows an image gallery with keyboard navigation and a close action.
 const ImagePreviewModal = ({
   images,
   selectedIndex,
@@ -21,6 +22,7 @@ const ImagePreviewModal = ({
 
   useEffect(() => {
     if (!isOpen) return;
+    // Closes the preview or moves between images with the keyboard.
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.stopPropagation();

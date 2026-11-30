@@ -1,5 +1,5 @@
-import { postService, type Post } from "./postService";
-import { userService, type UserProfile } from "./userService";
+import { postService } from "./postService";
+import { userService } from "./userService";
 
 export type SearchResultType = "post" | "provider" | "faq" | "page" | "service" | "location";
 
@@ -28,7 +28,6 @@ const NAV_PAGES = [
   { id: "page-home", title: "Home", route: "/", description: "Landing page and app introduction." },
 ];
 
-// Comprehensive list of service types for instant suggestions
 const SERVICE_KEYWORDS = [
   "Plumbing", "Electrical Repairs", "Wiring", "Carpentry", "Woodwork",
   "Air Conditioning", "AC Repair", "Masonry", "Tile Laying", "House Painting",
@@ -40,40 +39,42 @@ const SERVICE_KEYWORDS = [
   "Glass Works", "Mirror Works", "Interlock", "Driveway Paving", "Paving"
 ];
 
-// Popular locations for instant suggestions
 const LOCATION_KEYWORDS = [
   "Colombo", "Kandy", "Galle", "Negombo", "Kurunegala", "Anuradhapura",
   "Jaffna", "Matara", "Trincomalee", "Batticaloa", "Ratnapura", "Badulla",
   "Nuwara Eliya", "Gampaha", "Kalutara", "Puttalam", "Matale", "Polonnaruwa"
 ];
 
-// Landing page keywords for instant suggestions
 const LANDING_KEYWORDS = [
   "Local service finder", "Find services near me", "Emergency service",
   "Professional services", "Skilled workers", "Home services",
   "Service providers", "Book a service", "Get a quote"
 ];
 
+// Converts text to lowercase and removes surrounding spaces.
 function normalize(text?: string): string {
   if (!text) return "";
   return String(text).toLowerCase().trim();
 }
 
+// Converts text into a URL-friendly slug.
 export function slugify(text?: string): string {
   if (!text) return "";
   return String(text)
     .toLowerCase()
     .trim()
     .replace(/\s+/g, "-")
-    .replace(/[^a-z0-9\-]/g, "");
+    .replace(/[^a-z0-9-]/g, "");
 }
 
+// Checks whether text contains the search query.
 function matchesQuery(text: string, query: string): boolean {
   const source = normalize(text);
   const normalizedQuery = normalize(query);
   return source.includes(normalizedQuery);
 }
 
+// Scores text by how closely it matches the query.
 function calculateRelevanceScore(text: string, query: string): number {
   const normalizedText = normalize(text);
   const normalizedQuery = normalize(query);
@@ -84,13 +85,13 @@ function calculateRelevanceScore(text: string, query: string): number {
 }
 
 export const searchService = {
+  // Combines local suggestions with matching providers, posts, FAQs, and pages.
   async search(query: string, maxResults = 8): Promise<SearchResult[]> {
     const normalizedQuery = normalize(query);
     if (normalizedQuery.length < 1) return [];
 
     const results: SearchResult[] = [];
 
-    // 1) Local service keyword suggestions (instant, no API call)
     if (normalizedQuery.length >= 1) {
       const matchedServices = SERVICE_KEYWORDS
         .filter(service => matchesQuery(service, query))
@@ -110,7 +111,6 @@ export const searchService = {
       });
     }
 
-    // 2) Location suggestions (instant, no API call)
     if (normalizedQuery.length >= 2) {
       const matchedLocations = LOCATION_KEYWORDS
         .filter(location => matchesQuery(location, query))
@@ -130,7 +130,6 @@ export const searchService = {
       });
     }
 
-    // 3) Landing page keywords (instant suggestions)
     if (normalizedQuery.length >= 2) {
       const matchedLanding = LANDING_KEYWORDS
         .filter(keyword => matchesQuery(keyword, query))
@@ -148,12 +147,10 @@ export const searchService = {
       });
     }
 
-    // 4) Providers from Supabase (if query is long enough)
     if (normalizedQuery.length >= 2) {
       try {
         const providers = await userService.searchServiceProviders(query, 3);
         providers.forEach((provider) => {
-          const slug = provider.displayName ? slugify(provider.displayName) : provider.uid;
           results.push({
             id: `provider-${provider.uid}`,
             type: "provider",
@@ -169,7 +166,6 @@ export const searchService = {
       }
     }
 
-    // 5) Posts from Supabase (if query is long enough)
     if (normalizedQuery.length >= 2) {
       try {
         const posts = await postService.searchPosts(query);
@@ -189,7 +185,6 @@ export const searchService = {
       }
     }
 
-    // 6) FAQ suggestions (instant)
     if (normalizedQuery.length >= 2) {
       const matchedFaqs = FAQ_ENTRIES.filter(faq =>
         matchesQuery(`${faq.question} ${faq.answer} ${faq.category}`, query)
@@ -207,7 +202,6 @@ export const searchService = {
       });
     }
 
-    // 6) Navigation pages (instant)
     if (normalizedQuery.length >= 2) {
       const matchedPages = NAV_PAGES.filter(page =>
         matchesQuery(`${page.title} ${page.description}`, query)
@@ -224,7 +218,6 @@ export const searchService = {
       });
     }
 
-    // De-duplicate by route and ID, keeping ordering by relevance
     const unique = new Map<string, SearchResult>();
     for (const r of results) {
       if (!unique.has(r.id)) {
@@ -235,14 +228,13 @@ export const searchService = {
     return Array.from(unique.values()).slice(0, maxResults);
   },
 
-  // New method for instant local-only suggestions (no database call)
+  // Returns local search suggestions without querying the database.
   getLocalSuggestions(query: string, maxResults = 8): SearchResult[] {
     const normalizedQuery = normalize(query);
     if (normalizedQuery.length < 1) return [];
 
     const results: SearchResult[] = [];
 
-    // Service keywords
     SERVICE_KEYWORDS
       .filter(service => matchesQuery(service, query))
       .sort((a, b) => calculateRelevanceScore(b, query) - calculateRelevanceScore(a, query))
@@ -259,7 +251,6 @@ export const searchService = {
         });
       });
 
-    // Location keywords
     if (normalizedQuery.length >= 2) {
       LOCATION_KEYWORDS
         .filter(location => matchesQuery(location, query))
@@ -278,7 +269,6 @@ export const searchService = {
         });
     }
 
-    // Landing page keywords
     LANDING_KEYWORDS
       .filter(keyword => matchesQuery(keyword, query))
       .slice(0, maxResults - results.length)

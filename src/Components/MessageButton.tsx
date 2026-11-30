@@ -17,6 +17,7 @@ interface MessageButtonProps {
   size?: 'sm' | 'md' | 'lg';
 }
 
+// Opens a conversation with the selected service provider.
 const MessageButton: React.FC<MessageButtonProps> = ({
   serviceProviderId,
   serviceProviderName,
@@ -31,6 +32,7 @@ const MessageButton: React.FC<MessageButtonProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>('');
 
+  // Loads participant details and opens or creates their conversation.
   const handleClick = async () => {
     if (!currentUser) {
       setError('Please log in to send messages');
@@ -45,14 +47,12 @@ const MessageButton: React.FC<MessageButtonProps> = ({
     setError('');
 
     try {
-      // Build other participant data from props (always available)
       const otherUserData: ConversationParticipant = {
         name: serviceProviderName,
         avatar: serviceProviderAvatar ?? null,
         role: serviceProviderRole,
       };
 
-      // Build current user data — Supabase profile first, Auth fallback
       let currentUserData: ConversationParticipant;
       try {
         const profile = await userService.getUser(currentUser.uid);
@@ -73,8 +73,6 @@ const MessageButton: React.FC<MessageButtonProps> = ({
         };
       }
 
-      // Get or create conversation directly — deterministic ID means this is
-      // safe to call even if the conversation already exists.
       const convId = await messagingService.getOrCreateConversation(
         currentUser.uid,
         serviceProviderId,
@@ -82,7 +80,6 @@ const MessageButton: React.FC<MessageButtonProps> = ({
         otherUserData
       );
 
-      // Pre-load into context so MessagingUI has it ready
       await selectConversation(convId);
       window.dispatchEvent(new CustomEvent("fixitnow:open-conversation", {
         detail: { conversationId: convId },

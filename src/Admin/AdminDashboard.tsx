@@ -31,7 +31,6 @@ import {
 } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { postService } from "../services/postService";
-import AdminPostManagement from "./AdminPostManagement";
 import { notificationService } from "../services/notificationService";
 import AdminBookingsOverview from "./AdminBookingsOverview";
 import { slugify } from "../services/searchService";

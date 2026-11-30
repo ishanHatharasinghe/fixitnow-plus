@@ -12,8 +12,6 @@ import {
 
 import bg from "../assets/Backgrounds/MiniFindServices.webp";
 
-// ─── Data ────────────────────────────────────────────────────────────────────
-
 const servicesList = [
   "Plumbing",
   "Electrical Repairs & Wiring",
@@ -68,8 +66,6 @@ const locationData = [
   { province: "Sabaragamuwa Province", cities: ["Rathnapura", "Kegalle"] }
 ];
 
-// ─── Map helpers ─────────────────────────────────────────────────────────────
-
 const provinceBBox = {
   "Western Province": "79.7,6.7,80.2,7.4",
   "Eastern Province": "81.0,6.8,81.9,9.0",
@@ -118,6 +114,7 @@ const cityCoords = {
 const DEFAULT_MAP_URL =
   "https://www.openstreetmap.org/export/embed.html?bbox=79.5,5.8,82.0,10.0&layer=mapnik";
 
+// Builds a map URL for a province.
 const buildProvinceUrl = (province: string) => {
   const bbox = provinceBBox[province as keyof typeof provinceBBox];
   return bbox
@@ -125,6 +122,7 @@ const buildProvinceUrl = (province: string) => {
     : DEFAULT_MAP_URL;
 };
 
+// Builds a map URL centered on a city.
 const buildCityUrl = (city: string) => {
   const c = cityCoords[city as keyof typeof cityCoords];
   if (!c) return DEFAULT_MAP_URL;
@@ -134,26 +132,23 @@ const buildCityUrl = (city: string) => {
   },${c.lon + d},${c.lat + d}&layer=mapnik&marker=${c.lat},${c.lon}`;
 };
 
-// ─── Component ───────────────────────────────────────────────────────────────
+type Location = (typeof locationData)[number];
 
+// Displays location filters and a map for service searches.
 const ChooseCity = () => {
   const navigate = useNavigate();
-  // Map
   const [selectedProvince, setSelectedProvince] = useState<string | null>(null);
   const [selectedCity, setSelectedCity] = useState<string | null>(null);
   const [mapUrl, setMapUrl] = useState(DEFAULT_MAP_URL);
   const [mapKey, setMapKey] = useState(0);
 
-  // Mobile accordion
   const [expandedProvinces, setExpandedProvinces] = useState<string[]>([]);
 
-  // Search bar
   const [citySearch, setCitySearch] = useState("");
   const [isServiceOpen, setIsServiceOpen] = useState(false);
   const [selectedServices, setSelectedServices] = useState<string[]>([]);
   const serviceDropdownRef = useRef<HTMLDivElement>(null);
 
-  // Filter drawer
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [priceMin, setPriceMin] = useState("1500");
   const [priceMax, setPriceMax] = useState("100000");
@@ -161,11 +156,10 @@ const ChooseCity = () => {
   const [filterProvinces, setFilterProvinces] = useState<string[]>([]);
   const [filterDistricts, setFilterDistricts] = useState<string[]>([]);
 
-  // ── Navigation with filters ──
+  // Opens the browse page with the selected service, location, and price filters.
   const navigateToBrowsePlace = () => {
     const params = new URLSearchParams();
     
-    // Add selected services
     if (selectedServices.length > 0) {
       params.set("services", selectedServices.join(","));
     }
@@ -174,7 +168,6 @@ const ChooseCity = () => {
       params.set("q", citySearch.trim());
     }
     
-    // Combine map-selected locations with filter drawer locations
     const allCities = [...new Set([
       ...(selectedCity ? [selectedCity] : []),
       ...filterDistricts
@@ -184,8 +177,6 @@ const ChooseCity = () => {
       ...filterProvinces
     ])];
     
-    // Add ALL locations - both cities and provinces can be sent together
-    // The BrowsePlace component will handle both
     if (allCities.length > 0) {
       params.set("cities", allCities.join(","));
     }
@@ -193,7 +184,6 @@ const ChooseCity = () => {
       params.set("provinces", allProvinces.join(","));
     }
     
-    // Add filter drawer values
     if (priceMin !== "1500") {
       params.set("priceMin", priceMin);
     }
@@ -204,13 +194,12 @@ const ChooseCity = () => {
       params.set("emergency", emergencyService);
     }
     
-    // Navigate to BrowsePlace with filters
     navigate(`/browseplace?${params.toString()}`);
   };
 
-  // ── Close service dropdown on outside click ──
   useEffect(() => {
     if (!isServiceOpen) return;
+    // Closes the service list when a click occurs outside it.
     const handler = (e: MouseEvent) => {
       if (
         serviceDropdownRef.current &&
@@ -223,13 +212,14 @@ const ChooseCity = () => {
     return () => document.removeEventListener("mousedown", handler);
   }, [isServiceOpen]);
 
-  // ── Map helpers ──
+  // Updates the map URL and reloads the map frame.
   const updateMap = (url: string) => {
     setMapUrl(url);
     setMapKey((k) => k + 1);
   };
 
-  const handleProvinceMapCheck = (loc: any) => {
+  // Selects a province or clears the current province selection.
+  const handleProvinceMapCheck = (loc: Location) => {
     if (selectedProvince === loc.province && !selectedCity) {
       setSelectedProvince(null);
       setSelectedCity(null);
@@ -242,7 +232,8 @@ const ChooseCity = () => {
     }
   };
 
-  const handleCityMapCheck = (loc: any, city: string) => {
+  // Selects a city or returns the map to its province.
+  const handleCityMapCheck = (loc: Location, city: string) => {
     if (selectedCity === city) {
       setSelectedCity(null);
       setSelectedProvince(loc.province);
@@ -255,30 +246,35 @@ const ChooseCity = () => {
     }
   };
 
+  // Clears the selected map location.
   const clearMapSelection = () => {
     setSelectedProvince(null);
     setSelectedCity(null);
     updateMap(DEFAULT_MAP_URL);
   };
 
-  // ── Toggles ──
+  // Expands or collapses a province in the mobile list.
   const toggleAccordion = (p: string) =>
     setExpandedProvinces((prev) =>
       prev.includes(p) ? prev.filter((x) => x !== p) : [...prev, p]
     );
+  // Toggles a service filter.
   const toggleService = (s: string) =>
     setSelectedServices((prev) =>
       prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]
     );
+  // Toggles a province filter in the filter drawer.
   const toggleFilterProvince = (p: string) =>
     setFilterProvinces((prev) =>
       prev.includes(p) ? prev.filter((x) => x !== p) : [...prev, p]
     );
+  // Toggles a district filter in the filter drawer.
   const toggleFilterDistrict = (d: string) =>
     setFilterDistricts((prev) =>
       prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d]
     );
 
+  // Clears the service, price, emergency, and location filters.
   const resetFilters = () => {
     setSelectedServices([]);
     setPriceMin("1500");
@@ -295,7 +291,7 @@ const ChooseCity = () => {
       ? selectedServices[0]
       : `${selectedServices.length} Selected`;
 
-  // ── Custom checkbox ──
+  // Displays a checkbox with the selected state and color.
   const Checkbox = ({
     checked,
     color = "#FF5A00",
@@ -329,25 +325,19 @@ const ChooseCity = () => {
 
   return (
     <section className="relative w-full min-h-screen flex items-center justify-center font-sans py-16 px-4 md:px-8 overflow-hidden">
-      {/* Background */}
       <div className="absolute inset-0 z-0">
         <img src={bg} alt="Background" loading="lazy" decoding="async" className="w-full h-full object-cover" />
         <div className="absolute inset-0 bg-black/40" />
       </div>
 
-      {/* Main content */}
       <div className="relative z-10 w-full max-w-[1200px] flex flex-col items-center">
-        {/* Title */}
         <h2 className="font-rostex text-4xl md:text-[70px] uppercase tracking-widest leading-[1.1] text-white text-center mb-8 md:mb-12">
           CHOOSE A CITY
           <br />
           YOU WANT
         </h2>
 
-        {/* ── Search Bar ── */}
-        {/* KEY FIX: overflow-visible so dropdown isn't clipped, and high z-index on the row */}
         <div className="relative z-30 w-full flex flex-wrap md:flex-nowrap items-center gap-3 mb-8 md:mb-12">
-          {/* City input */}
           <div className="flex-1 min-w-[180px] flex items-center gap-2 bg-white rounded-xl md:rounded-2xl px-4 h-14 md:h-16 shadow-lg">
             <Search className="w-5 h-5 text-gray-400 flex-shrink-0" />
             <input
@@ -359,7 +349,6 @@ const ChooseCity = () => {
             />
           </div>
 
-          {/* Service Type dropdown — KEY FIX: isolated ref + fixed-position panel */}
           <div
             ref={serviceDropdownRef}
             className="relative flex-1 min-w-[160px]"
@@ -379,7 +368,6 @@ const ChooseCity = () => {
               />
             </button>
 
-            {/* Dropdown panel — fixed width, overflow scroll, won't push layout */}
             {isServiceOpen && (
               <div
                 className="absolute top-[calc(100%+8px)] left-0 w-72 bg-white rounded-2xl shadow-2xl border border-gray-100 z-[999]"
@@ -408,7 +396,6 @@ const ChooseCity = () => {
                     </label>
                   ))}
                 </div>
-                {/* Close button inside dropdown */}
                 <div className="sticky bottom-0 bg-white px-4 py-3 border-t border-gray-100">
                   <button
                     onClick={() => setIsServiceOpen(false)}
@@ -421,7 +408,6 @@ const ChooseCity = () => {
             )}
           </div>
 
-          {/* Filters button */}
           <button
             onClick={() => setIsFilterOpen(true)}
             className="flex items-center justify-center gap-2 bg-white text-gray-500 rounded-xl md:rounded-2xl px-4 md:px-6 h-14 md:h-16 shadow-lg hover:text-[#0072D1] transition-colors flex-shrink-0"
@@ -430,7 +416,6 @@ const ChooseCity = () => {
             <span className="text-sm md:text-base font-medium">Filters</span>
           </button>
 
-          {/* Find button */}
           <button 
             onClick={navigateToBrowsePlace}
             className="relative overflow-hidden flex items-center justify-center gap-2 px-8 md:px-10 h-14 md:h-16 rounded-xl md:rounded-2xl bg-[#FF5A00] text-white font-bold text-sm md:text-lg shadow-lg transition-all duration-300 hover:bg-black hover:scale-105 group flex-shrink-0"
@@ -444,9 +429,7 @@ const ChooseCity = () => {
           </button>
         </div>
 
-        {/* ── Map & List ── */}
         <div className="w-full flex flex-col-reverse md:flex-row items-stretch gap-6 md:gap-8">
-          {/* LEFT: OSM Map */}
           <div className="w-full md:w-[45%] lg:w-[40%] rounded-3xl overflow-hidden border-4 border-[#0072D1] shadow-2xl flex-shrink-0 relative min-h-[400px] bg-gray-200">
             <iframe
               key={mapKey}
@@ -495,9 +478,7 @@ const ChooseCity = () => {
             )}
           </div>
 
-          {/* RIGHT: Locations list */}
           <div className="w-full md:w-[55%] lg:w-[60%] bg-white/90 rounded-3xl p-6 md:p-8 shadow-2xl flex flex-col">
-            {/* Desktop grid */}
             <div className="hidden md:grid grid-cols-3 gap-x-4 gap-y-6 flex-1">
               {locationData.map((loc, i) => (
                 <div key={i} className="flex flex-col">
@@ -547,7 +528,6 @@ const ChooseCity = () => {
               ))}
             </div>
 
-            {/* Mobile accordion */}
             <div className="md:hidden flex flex-col gap-3 flex-1">
               {locationData.map((loc, i) => (
                 <div
@@ -614,7 +594,6 @@ const ChooseCity = () => {
               ))}
             </div>
 
-            {/* More button */}
             <div className="mt-6 md:mt-8 flex justify-end">
               <button
                 onClick={navigateToBrowsePlace}
@@ -631,7 +610,6 @@ const ChooseCity = () => {
         </div>
       </div>
 
-      {/* ── Filter Drawer ── */}
       {isFilterOpen && (
         <div className="fixed inset-0 z-50 flex justify-end">
           <div
@@ -639,7 +617,6 @@ const ChooseCity = () => {
             onClick={() => setIsFilterOpen(false)}
           />
           <div className="relative w-full md:w-[450px] bg-white h-full flex flex-col shadow-2xl overflow-hidden">
-            {/* Header */}
             <div className="flex justify-between items-center p-5 border-b border-gray-100">
               <div className="flex items-center gap-2 text-gray-800">
                 <SlidersHorizontal className="w-5 h-5 text-[#FF5A00]" />
@@ -653,9 +630,7 @@ const ChooseCity = () => {
               </button>
             </div>
 
-            {/* Scrollable content */}
             <div className="flex-1 overflow-y-auto p-6 space-y-8">
-              {/* Price Range */}
               <div>
                 <h3 className="text-xs font-bold text-gray-500 tracking-wider mb-3 uppercase">
                   Price Range
@@ -687,7 +662,6 @@ const ChooseCity = () => {
                 </div>
               </div>
 
-              {/* Emergency Service */}
               <div>
                 <h3 className="text-xs font-bold text-gray-500 tracking-wider mb-3 uppercase">
                   Emergency Service Needed

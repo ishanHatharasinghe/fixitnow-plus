@@ -1,11 +1,15 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MessageSquare, X, Send, Trash2, ChevronLeft, Search, User } from 'lucide-react';
 import { useMessaging } from '../contexts/MessagingContext';
 import { useAuth } from '../hooks/useAuth';
-import { messagingService } from '../services/messagingService';
+import {
+  messagingService,
+  type Conversation,
+  type Message,
+  type ConversationParticipant,
+} from '../services/messagingService';
 
-/* ─── Inject global styles ──────────────────────────────────────────────────── */
 const STYLES = `
   @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
 
@@ -495,6 +499,7 @@ const STYLES = `
   .msg-delete-ok:hover { background: #DC2626; }
 `;
 
+// Adds the messaging styles once to the document head.
 function useInjectStyle(id: string, css: string) {
   useEffect(() => {
     if (document.getElementById(id)) return;
@@ -502,10 +507,10 @@ function useInjectStyle(id: string, css: string) {
     el.id = id;
     el.textContent = css;
     document.head.appendChild(el);
-  }, []);
+  }, [id, css]);
 }
 
-/* ─── Main Component ─────────────────────────────────────────────────────────── */
+// Displays the conversation list and the selected chat.
 const MessagingUI: React.FC<{
   isOpen: boolean;
   onClose: () => void;
@@ -537,6 +542,12 @@ const MessagingUI: React.FC<{
   const shellRef = useRef<HTMLDivElement>(null);
 
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
+
+  // Opens the selected conversation and switches to the chat view.
+  const handleSelectConversation = useCallback(async (id: string) => {
+    await selectConversation(id);
+    if (showSidebar) setIsChatView(true);
+  }, [selectConversation, showSidebar]);
 
   useEffect(() => {
     if (!isOpen || !currentUser?.uid || conversations.length === 0) return;
@@ -573,10 +584,9 @@ const MessagingUI: React.FC<{
 
   useEffect(() => {
     if (isOpen && initialConversationId) {
-      selectConversation(initialConversationId);
-      if (showSidebar) setIsChatView(true);
+      void handleSelectConversation(initialConversationId);
     }
-  }, [isOpen, initialConversationId]);
+  }, [isOpen, initialConversationId, handleSelectConversation]);
 
   useEffect(() => {
     if (listRef.current) {
@@ -586,17 +596,15 @@ const MessagingUI: React.FC<{
 
   if (!isOpen) return null;
 
-  const handleSelectConversation = async (id: string) => {
-    await selectConversation(id);
-    if (showSidebar) setIsChatView(true);
-  };
-
+  // Opens the selected conversation and switches to the chat view.
+  // Sends the typed message and clears the input.
   const handleSend = async () => {
     if (!messageText.trim()) return;
     await sendMessage(messageText);
     setMessageText('');
   };
 
+  // Sends the message when Enter is pressed without Shift.
   const handleKey = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
@@ -604,6 +612,7 @@ const MessagingUI: React.FC<{
     }
   };
 
+  // Confirms deletion for the current user's inbox.
   const handleDeleteConfirmed = async (id: string) => {
     setConfirmDeleteId(null);
     await deleteConversation(id);
@@ -615,7 +624,6 @@ const MessagingUI: React.FC<{
     return c.participants[otherId]?.name?.toLowerCase().includes(search.toLowerCase());
   });
 
-  // Derive the other participant from the current conversation
   const otherParticipantEntry = currentConversation
     ? Object.entries(currentConversation.participants).find(
         ([uid]) => uid !== currentUser?.uid
@@ -644,7 +652,6 @@ const MessagingUI: React.FC<{
             maxWidth: isWide ? 900 : 640,
           }}
         >
-          {/* ── Sidebar ── */}
           {showSidebar && !isChatView && (
             <div className="msg-sidebar">
               <div className="msg-sidebar-header">
@@ -693,9 +700,7 @@ const MessagingUI: React.FC<{
             </div>
           )}
 
-          {/* ── Chat area ── */}
           <div className="msg-chat" style={{ position: 'relative' }}>
-            {/* Delete confirmation overlay */}
             {confirmDeleteId && (
               <div className="msg-delete-confirm">
                 <p>Remove this chat from your inbox?<br />The other person can still see it.</p>
@@ -708,7 +713,6 @@ const MessagingUI: React.FC<{
 
             {currentConversation ? (
               <>
-                {/* Header */}
                 <div className="msg-chat-header">
                   <div className="msg-chat-header-left">
                     {showSidebar && isChatView && (
@@ -729,8 +733,7 @@ const MessagingUI: React.FC<{
                         </div>
                       </div>
                     ) : (
-                      // Fallback: show all participants (shouldn't normally happen)
-                      Object.values(currentConversation.participants).map((p: any, i: number) => (
+                      Object.values(currentConversation.participants).map((p: ConversationParticipant, i: number) => (
                         <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                           <img src={p.avatar || '/default-avatar.png'} alt={p.name} className="msg-chat-avatar" />
                           <div>
@@ -742,9 +745,7 @@ const MessagingUI: React.FC<{
                     )}
                   </div>
 
-                  {/* ── Header action buttons ── */}
                   <div className="msg-header-actions">
-                    {/* View Profile — only shown when the other participant is a service provider */}
                     {isOtherServiceProvider && otherParticipantId && (
                       <button
                         className="msg-header-action-btn view-profile"
@@ -756,7 +757,6 @@ const MessagingUI: React.FC<{
                       </button>
                     )}
 
-                    {/* Delete for me */}
                     <button
                       className="msg-header-action-btn delete"
                       onClick={() => setConfirmDeleteId(currentConversation.id)}
@@ -766,7 +766,6 @@ const MessagingUI: React.FC<{
                       <span className="msg-btn-label">Delete</span>
                     </button>
 
-                    {/* Close */}
                     {(!showSidebar || isChatView) && (
                       <button className="msg-close-btn" onClick={onClose}>
                         <X size={16} />
@@ -775,7 +774,6 @@ const MessagingUI: React.FC<{
                   </div>
                 </div>
 
-                {/* Messages */}
                 <div className="msg-list" ref={listRef}>
                   {messages.length === 0 ? (
                     <div className="msg-no-msgs">
@@ -792,7 +790,6 @@ const MessagingUI: React.FC<{
                   )}
                 </div>
 
-                {/* Input */}
                 <div className="msg-input-area">
                   {error && (
                     <div className="msg-error">
@@ -828,7 +825,6 @@ const MessagingUI: React.FC<{
                 <h3>Your messages</h3>
                 <p>Pick a conversation to start chatting</p>
                 {showSidebar && !isChatView && (
-                  // show close btn in placeholder state too
                   <button className="msg-close-btn" onClick={onClose} style={{ marginTop: 12 }}>
                     <X size={16} />
                   </button>
@@ -842,9 +838,9 @@ const MessagingUI: React.FC<{
   );
 };
 
-/* ─── Conversation Item ────────────────────────────────────────────────────── */
+// Renders a conversation row with participant and unread-message details.
 const ConversationItem: React.FC<{
-  conversation: any;
+  conversation: Conversation;
   isActive: boolean;
   currentUserId?: string;
   unreadCount: number;
@@ -874,9 +870,7 @@ const ConversationItem: React.FC<{
           </span>
         )}
 
-        {/* Action buttons — appear on hover */}
         <div className="msg-conv-actions">
-          {/* View Profile — only for service providers */}
           {isServiceProvider && (
             <button
               className="msg-conv-action-btn view-profile"
@@ -890,7 +884,6 @@ const ConversationItem: React.FC<{
             </button>
           )}
 
-          {/* Delete for me */}
           <button
             className="msg-conv-action-btn delete"
             title="Delete for me"
@@ -907,8 +900,8 @@ const ConversationItem: React.FC<{
   );
 };
 
-/* ─── Message Bubble ─────────────────────────────────────────────────────── */
-const MessageBubble: React.FC<{ message: any; currentUserId?: string }> = ({ message, currentUserId }) => {
+// Renders a message bubble with its time and sender alignment.
+const MessageBubble: React.FC<{ message: Message; currentUserId?: string }> = ({ message, currentUserId }) => {
   const isOwn = message.senderId === currentUserId;
   return (
     <div className={`msg-bubble-row ${isOwn ? 'own' : 'other'}`}>

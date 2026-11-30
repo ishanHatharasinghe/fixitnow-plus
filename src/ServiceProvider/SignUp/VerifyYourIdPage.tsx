@@ -9,11 +9,11 @@ interface IdVerificationFormData {
   backImage: File | null;
 }
 
+// Collects an ID number and front and back identity images.
 const VerifyYourIdPage = () => {
   const navigate = useNavigate();
   const { updateServiceProviderData, serviceProviderData } = useSignup();
   
-  // Keeping simple local state for the UI demonstration
   const [localData, setLocalData] = useState<IdVerificationFormData>({
     idNumber: serviceProviderData.idNumber || "",
     frontImage: serviceProviderData.idFrontFile || null,
@@ -28,11 +28,10 @@ const VerifyYourIdPage = () => {
   >({});
   const [dragOver, setDragOver] = useState({ front: false, back: false });
 
-  // Refs for hidden file inputs
   const frontInputRef = useRef<HTMLInputElement>(null);
   const backInputRef = useRef<HTMLInputElement>(null);
 
-  // Validation function
+  // Validates the ID number and both required images.
   const validate = () => {
     const newErrors: Partial<Record<keyof IdVerificationFormData, string>> = {};
     if (!localData.idNumber.trim()) {
@@ -48,6 +47,7 @@ const VerifyYourIdPage = () => {
     return newErrors;
   };
 
+  // Updates the ID number and clears its validation error.
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
     setLocalData({
@@ -59,6 +59,7 @@ const VerifyYourIdPage = () => {
     }
   };
 
+  // Validates and stores a selected identity image.
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, files } = e.target;
     if (files?.[0]) {
@@ -80,11 +81,13 @@ const VerifyYourIdPage = () => {
     }
   };
 
+  // Marks an image drop zone as active.
   const handleDragOver = (e: React.DragEvent<HTMLDivElement>, type: "front" | "back") => {
     e.preventDefault();
     setDragOver({ ...dragOver, [type]: true });
   };
 
+  // Clears the active state when a dragged file leaves a drop zone.
   const handleDragLeave = (
     e: React.DragEvent<HTMLDivElement>,
     type: "front" | "back"
@@ -93,6 +96,7 @@ const VerifyYourIdPage = () => {
     setDragOver({ ...dragOver, [type]: false });
   };
 
+  // Validates and stores an image dropped into a drop zone.
   const handleDrop = (e: React.DragEvent<HTMLDivElement>, type: "front" | "back") => {
     e.preventDefault();
     setDragOver({ ...dragOver, [type]: false });
@@ -115,10 +119,12 @@ const VerifyYourIdPage = () => {
     }
   };
 
+  // Marks a form field as touched.
   const handleBlur = (field: keyof IdVerificationFormData) => {
     setTouched({ ...touched, [field]: true });
   };
 
+  // Saves valid identity details and opens the final signup step.
   const handleNextPage = () => {
     const newErrors = validate();
     setErrors(newErrors);

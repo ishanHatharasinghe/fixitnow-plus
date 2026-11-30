@@ -17,6 +17,7 @@ type EmailStatus =
   | 'idle' | 'checking' | 'available' | 'invalid' | 'error'
   | 'exists_provider' | 'exists_seeker' | 'exists_admin';
 
+// Collects account details and validates availability before continuing.
 const GetStartedPage = () => {
   const navigate = useNavigate();
   const { updateServiceProviderData, serviceProviderData, checkExistingUserByEmail } = useSignup();
@@ -34,17 +35,15 @@ const GetStartedPage = () => {
   const [loading, setLoading] = useState(false);
   const [emailExistsError, setEmailExistsError] = useState<string | null>(null);
   
-  // Password visibility toggle states
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   
-  // Real-time email validation states
   const [realTimeEmailStatus, setRealTimeEmailStatus] = useState<EmailStatus>('idle');
   const [realTimeEmailMessage, setRealTimeEmailMessage] = useState<string>('');
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latestRequestRef = useRef(0); // ignores outdated responses
+  const latestRequestRef = useRef(0);
 
-  // Check whether the signed-in Supabase account matches this email
+  // Checks an email and ignores responses from older requests.
   const performEmailCheck = useCallback(async (email: string) => {
     const requestId = ++latestRequestRef.current;
     setRealTimeEmailStatus('checking');
@@ -52,7 +51,6 @@ const GetStartedPage = () => {
 
     const result: ExistingUserCheckResult = await checkExistingUserByEmail(email);
 
-    // User kept typing while we were fetching - drop this result
     if (requestId !== latestRequestRef.current) return;
 
     if (result.error) {
@@ -76,9 +74,10 @@ const GetStartedPage = () => {
     }
   }, [checkExistingUserByEmail]);
 
+  // Delays email availability checks until typing pauses.
   const scheduleEmailCheck = useCallback((email: string) => {
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-    latestRequestRef.current++; // invalidate any in-flight check
+    latestRequestRef.current++;
 
     const trimmedEmail = normalizeEmail(email);
     setRealTimeEmailStatus('idle');
@@ -92,7 +91,6 @@ const GetStartedPage = () => {
       return;
     }
 
-    // Wait until the user stops typing for 600ms
     debounceTimerRef.current = setTimeout(() => {
       void performEmailCheck(trimmedEmail);
     }, 600);
@@ -104,6 +102,7 @@ const GetStartedPage = () => {
     };
   }, []);
 
+  // Updates form values and validates the email as it changes.
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
     const nextValue = value;
@@ -113,21 +112,21 @@ const GetStartedPage = () => {
       scheduleEmailCheck(nextValue);
     }
 
-    // Clear error when user starts typing
     if (errors[name as keyof FormData]) {
       setErrors((previous) => ({ ...previous, [name as keyof FormData]: "" }));
     }
   };
 
+  // Marks a field as touched and checks email availability on blur.
   const handleBlur = (e: React.ChangeEvent<HTMLInputElement>) => {
     setTouched({ ...touched, [e.target.name as keyof FormData]: true });
     
-    // Also trigger immediate check on blur if it's the email field
     if (e.target.name === 'email') {
       scheduleEmailCheck(e.target.value);
     }
   };
 
+  // Returns validation errors for the current form values.
   const validate = () => {
     const newErrors: Partial<Record<keyof FormData, string>> = {};
 
@@ -157,6 +156,7 @@ const GetStartedPage = () => {
     return newErrors;
   };
 
+  // Saves valid account details and advances to the next signup step.
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const validationErrors = validate();

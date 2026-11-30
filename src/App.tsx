@@ -14,7 +14,7 @@ import BrowsePage from "./Pages/BrowsePlace";
 import SelectRole from "./MainLoginScreens/SelectRole";
 import HaveAccount from "./MainLoginScreens/HaveAccount";
 import WelcomeBackPage from "./ServiceProvider/Login/WelcomeBackPage";
-import ForgotPwdPage from "./ServiceProvider/Login/ForgotPwdPage";
+import ResetPasswordPage from "./ServiceProvider/Login/ResetPasswordPage";
 import GetStartedPage from "./ServiceProvider/SignUp/GetStartedPage";
 import SetupYourAccountPage from "./ServiceProvider/SignUp/SetupYourAccountPage";
 import SetupYourLocationPage from "./ServiceProvider/SignUp/SetupYourLocationPage";
@@ -32,12 +32,15 @@ import PrivacyPolicy from "./Pages/PrivacyPolicy";
 import BookingsPage from "./Pages/BookingsPage";
 import Footer from "./Components/Footer";
 
-// Placeholder components for protected routes
+// Redirects seekers to the public home page.
 const SeekerDashboard = () => {
   return <Navigate to="/" replace />;
 };
+
+// Redirects providers to their profile page.
 const ServiceProviderDashboard = () => <Navigate to="/profile" replace />;
 
+// Scrolls the page to the top whenever the route changes.
 function ScrollToTop() {
   const { pathname } = useLocation();
 
@@ -48,17 +51,20 @@ function ScrollToTop() {
   return null;
 }
 
+// Shows the admin profile to admins and the provider profile to providers.
 function ProfileRouteGate() {
   const { userRole } = useAuth();
   return userRole === "admin" ? <AdminProfile /> : <Profile />;
 }
 
+// Renders the app routes and shared providers.
 function App() {
   const [showPreloader, setShowPreloader] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
 
+    // Waits briefly for the app font before hiding the preloader.
     const hidePreloader = async () => {
       try {
         if ('fonts' in document && typeof document.fonts?.load === 'function') {
@@ -101,8 +107,6 @@ function App() {
             <main className="flex-1">
               <Routes>
 
-            {/* ── Public routes ─────────────────────────────────────────────── */}
-
             <Route path="/" element={
               <ProtectedRoute requireAuth={false}>
                 <LandingPage />
@@ -135,17 +139,17 @@ function App() {
 
             <Route path="/forgot-password" element={
               <ProtectedRoute requireAuth={false}>
-                <ForgotPwdPage />
+                <ResetPasswordPage />
               </ProtectedRoute>
             } />
+
+            
 
             <Route path="/getstarted" element={
               <ProtectedRoute requireAuth={false}>
                 <GetStartedPage />
               </ProtectedRoute>
             } />
-
-            {/* ── Signup flow ───────────────────────────────────────────────── */}
 
             <Route path="/signup/get-started" element={
               <ProtectedRoute requireAuth={false}>
@@ -182,11 +186,6 @@ function App() {
                 <SignupCompletePage />
               </ProtectedRoute>
             } />
-
-
-
-            {/* ── Role-based protected routes ───────────────────────────────── */}
-
             <Route path="/seeker/*" element={
               <ProtectedRoute>
                 <RoleBasedRoute allowedRoles={['seeker', 'admin']}>
@@ -217,8 +216,6 @@ function App() {
               </ProtectedRoute>
             } />
 
-            {/* ── Provider profile (own, editable) ─────────────────────────── */}
-
             <Route path="/profile" element={
               <ProtectedRoute>
                 <RoleBasedRoute allowedRoles={['service_provider', 'admin']}>
@@ -227,16 +224,12 @@ function App() {
               </ProtectedRoute>
             } />
 
-            {/* ── Provider profile (read-only, login required) ──────────────── */}
-            {/* Must be defined BEFORE /service-provider/* wildcard              */}
-
+            {/* Keep this route before the service-provider wildcard route. */}
             <Route path="/public-profile/:serviceProviderId" element={
               <ProtectedRoute redirectTo="/selectrole">
                 <PublicProfile />
               </ProtectedRoute>
             } />
-
-            {/* ── Edit Profile ──────────────────────────────────────────────── */}
 
             <Route path="/edit-profile" element={
               <ProtectedRoute>
@@ -246,8 +239,6 @@ function App() {
               </ProtectedRoute>
             } />
 
-            {/* ── Add Post (create new) ─────────────────────────────────────── */}
-
             <Route path="/add-post" element={
               <ProtectedRoute>
                 <RoleBasedRoute allowedRoles={['service_provider']} requireVerifiedProvider>
@@ -256,8 +247,6 @@ function App() {
               </ProtectedRoute>
             } />
 
-            {/* ── Edit Post (prefills form from Supabase, resubmits as pending) */}
-
             <Route path="/add-post/:postId" element={
               <ProtectedRoute>
                 <RoleBasedRoute allowedRoles={['service_provider']} requireVerifiedProvider>
@@ -265,8 +254,6 @@ function App() {
                 </RoleBasedRoute>
               </ProtectedRoute>
             } />
-
-            {/* ── FAQ and Privacy Policy ──────────────────────────────────────── */}
 
             <Route path="/faq" element={
               <ProtectedRoute requireAuth={false}>
@@ -279,9 +266,6 @@ function App() {
                 <PrivacyPolicy />
               </ProtectedRoute>
             } />
-
-
-            {/* ── Catch-all ─────────────────────────────────────────────────── */}
 
             <Route path="*" element={
               <ProtectedRoute requireAuth={false}>

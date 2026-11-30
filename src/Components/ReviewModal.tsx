@@ -14,6 +14,7 @@ interface ReviewModalProps {
   editingReviewId?: string;
 }
 
+// Creates or edits a review after validating the form.
 const ReviewModal: React.FC<ReviewModalProps> = ({
   isOpen,
   onClose,
@@ -31,14 +32,11 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
   const [success, setSuccess] = useState<boolean>(false);
   const [isLoadingExistingReview, setIsLoadingExistingReview] = useState<boolean>(false);
   
-  // Validation states
   const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState<boolean>(false);
 
-  // Character count
   const charCount = comment.length;
   const isCharCountValid = charCount >= 10 && charCount <= 500;
 
-  // Duplicate review check
   const [hasExistingReview, setHasExistingReview] = useState<boolean>(false);
   const [existingReview, setExistingReview] = useState<Review | null>(null);
 
@@ -48,6 +46,7 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
       setIsLoadingExistingReview(true);
       setExistingReview(null);
       setError('');
+      // Loads the review being edited into the form.
       const loadExistingReview = async () => {
         try {
           const review = await reviewService.getReview(editingReviewId);
@@ -69,7 +68,7 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
       return () => { cancelled = true; };
     } else if (isOpen && !editingReviewId && currentUser) {
       setIsLoadingExistingReview(false);
-      // Check for existing review to prevent duplicates
+      // Checks whether the user already reviewed this provider.
       const checkExistingReview = async () => {
         try {
           const hasReviewed = await reviewService.hasUserReviewedServiceProvider(
@@ -95,11 +94,11 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
     }
   }, [isOpen, editingReviewId, serviceProviderId, currentUser]);
 
+  // Validates and saves the review, then reports any submission errors.
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setHasAttemptedSubmit(true);
 
-    // Validation
     if (!isCharCountValid) {
       setError('Review must be between 10 and 500 characters');
       return;
@@ -120,14 +119,12 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
 
     try {
       if (editingReviewId && existingReview) {
-        // Update existing review
         await reviewService.updateReview(editingReviewId, currentUser.uid, userRole as UserRole, {
           rating,
           comment,
           updatedAt: new Date()
         });
       } else {
-        // Create new review
         await reviewService.createReview({
           serviceProviderId,
           reviewerId: currentUser.uid,
@@ -148,15 +145,15 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
         onReviewAdded?.();
       }, 1500);
 
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Error submitting review:', err);
-      if (err.message?.includes('Cannot review own profile')) {
+      if (err instanceof Error && err.message.includes('Cannot review own profile')) {
         setError('You cannot review your own profile');
-      } else if (err.message?.includes('duplicate')) {
+      } else if (err instanceof Error && err.message.includes('duplicate')) {
         setError('You have already reviewed this service provider');
-      } else if (err.message?.includes('rating')) {
+      } else if (err instanceof Error && err.message.includes('rating')) {
         setError('Please select a rating between 1 and 5');
-      } else if (err.message?.includes('comment')) {
+      } else if (err instanceof Error && err.message.includes('comment')) {
         setError('Review comment is required');
       } else if (err instanceof ReviewAuthorizationError) {
         setError('You do not have permission to perform this action');
@@ -168,10 +165,12 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
     }
   };
 
+  // Sets the selected review rating.
   const handleStarClick = (star: number) => {
     setRating(star);
   };
 
+  // Resets form state and closes the modal.
   const handleClose = () => {
     setRating(5);
     setComment('');
@@ -185,15 +184,12 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      {/* Backdrop */}
       <div
         className="absolute inset-0 bg-black/50 backdrop-blur-sm"
         onClick={handleClose}
       />
 
-      {/* Modal */}
       <div className="relative w-full max-w-md bg-white rounded-2xl shadow-2xl p-6">
-        {/* Close Button */}
         <button
           onClick={handleClose}
           disabled={isLoading}
@@ -202,7 +198,6 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
           <X className="w-5 h-5 text-gray-500" />
         </button>
 
-        {/* Header */}
         <div className="text-center mb-6">
           <h2 className="text-lg font-bold text-gray-900 mb-1">
             {editingReviewId ? 'Edit Review' : 'Add Review'}
@@ -212,7 +207,6 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
           </p>
         </div>
 
-        {/* Success Message */}
         {success && (
           <div className="mb-4 p-3 bg-green-50 border border-green-200 rounded-lg flex items-center gap-2">
             <CheckCircle className="w-4 h-4 text-green-500" />
@@ -222,7 +216,6 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
           </div>
         )}
 
-        {/* Error Message */}
         {error && (
           <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg flex items-center gap-2">
             <AlertCircle className="w-4 h-4 text-red-500" />
@@ -230,7 +223,6 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
           </div>
         )}
 
-        {/* Duplicate Review Warning */}
         {hasExistingReview && !editingReviewId && (
           <div className="mb-4 p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
             <p className="text-sm text-yellow-800">
@@ -239,8 +231,6 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
             {existingReview && (
               <button
                 onClick={() => {
-                  // Navigate to edit the existing review
-                  // This would typically involve updating the parent component's state
                   console.log('Edit existing review:', existingReview.id);
                 }}
                 className="mt-2 text-sm text-yellow-600 hover:text-yellow-800 underline"
@@ -252,7 +242,6 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
         )}
 
         <form onSubmit={handleSubmit} className="space-y-6">
-          {/* Rating */}
           <div>
             <label className="block text-sm font-semibold text-gray-700 mb-3">
               Rating <span className="text-red-500">*</span>
@@ -278,7 +267,6 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
             </div>
           </div>
 
-          {/* Comment */}
           <div>
             <label className="block text-sm font-semibold text-gray-700 mb-2">
               Your Review <span className="text-red-500">*</span>
@@ -312,7 +300,6 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
             </div>
           </div>
 
-          {/* Actions */}
           <div className="flex gap-3">
             <button
               type="button"

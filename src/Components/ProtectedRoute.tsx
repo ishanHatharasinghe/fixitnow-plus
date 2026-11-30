@@ -8,6 +8,7 @@ interface ProtectedRouteProps {
   redirectTo?: string;
 }
 
+// Redirects unauthenticated visitors from routes that require sign-in.
 const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ 
   children, 
   requireAuth = true, 
@@ -16,7 +17,6 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   const { currentUser, loading } = useAuth();
   const location = useLocation();
 
-  // While auth state is being resolved, only block protected routes.
   if (loading && requireAuth) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
@@ -28,12 +28,10 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
     );
   }
 
-  // If authentication is required and user is not signed in
   if (requireAuth && !currentUser) {
     return <Navigate to={redirectTo} state={{ from: location }} replace />;
   }
 
-  // If authentication is not required or user is signed in, show the children
   return <>{children}</>;
 };
 

@@ -140,16 +140,19 @@ export interface ServiceInfo {
   availableServices?: string[];
 }
 
+// Keeps only object entries from an array value.
 const normalizeArray = <T,>(value: unknown): T[] => {
   if (!Array.isArray(value)) return [];
   return value.filter((item) => item && typeof item === 'object') as T[];
 };
 
+// Returns social links when the stored value is an object.
 const normalizeSocialLinks = (value: unknown): SocialLinks => {
   if (!value || typeof value !== 'object') return {};
   return value as SocialLinks;
 };
 
+// Builds a readable address from the profile's address fields.
 const getStringAddress = (data: Record<string, unknown>): string => {
   if (typeof data.address === 'string' && data.address.trim()) return data.address.trim();
 
@@ -167,14 +170,17 @@ const getStringAddress = (data: Record<string, unknown>): string => {
   return parts.map((part) => part.trim()).join(', ');
 };
 
+// Reads available services from either supported profile field.
 const getServiceList = (data: Record<string, unknown>): string[] => {
   const list = data.availableServices ?? data.services ?? [];
   if (Array.isArray(list)) return list.filter((item): item is string => typeof item === 'string');
   return [];
 };
 
+// Returns a value only when it is a string.
 const getString = (value: unknown): string => typeof value === 'string' ? value : '';
 
+// Reads a profile field from either the top level or the address object.
 const getAddressField = (data: Record<string, unknown>, field: string): string => {
   const address = data.address && typeof data.address === 'object'
     ? data.address as Record<string, unknown>
@@ -182,6 +188,7 @@ const getAddressField = (data: Record<string, unknown>, field: string): string =
   return getString(data[field]) || getString(address[field]);
 };
 
+// Converts a stored value into a valid Date.
 const toDate = (value: unknown): Date => {
   const date = value instanceof Date
     ? value
@@ -189,6 +196,7 @@ const toDate = (value: unknown): Date => {
   return Number.isNaN(date.getTime()) ? new Date() : date;
 };
 
+// Confirms the signed-in user owns the requested account.
 async function requireCurrentUser(uid: string): Promise<{ id: string; email?: string }> {
   const { data: { user }, error } = await supabase.auth.getUser();
   if (error) throw error;
@@ -196,10 +204,12 @@ async function requireCurrentUser(uid: string): Promise<{ id: string; email?: st
   return user;
 }
 
+// Makes a filename safe to use in a storage path.
 function safeFileName(file: File): string {
   return (file.name || 'upload').replace(/[^a-zA-Z0-9._-]/g, '-').toLowerCase();
 }
 
+// Validates and uploads an identity document to private storage.
 async function uploadPrivateVerificationFile(
   uid: string,
   side: 'front' | 'back',
@@ -222,6 +232,7 @@ async function uploadPrivateVerificationFile(
   return path;
 }
 
+// Creates a temporary access URL for a private identity document.
 async function getPrivateFileUrl(path?: string | null): Promise<string> {
   if (!path) return '';
   if (/^https?:\/\//i.test(path)) return path;
@@ -233,6 +244,7 @@ async function getPrivateFileUrl(path?: string | null): Promise<string> {
 }
 
 export const userService = {
+  // Uploads an image or document to public storage.
   async uploadPublicMedia(uid: string, file: File, folder: string): Promise<string> {
     await requireCurrentUser(uid);
     if (file.size > 10 * 1024 * 1024) throw new Error('Files must be 10 MB or smaller.');
@@ -246,11 +258,13 @@ export const userService = {
     return supabase.storage.from('public-media').getPublicUrl(path).data.publicUrl;
   },
 
+  // Uploads a user's identity document to private storage.
   async uploadPrivateVerificationImage(uid: string, side: 'front' | 'back', file: File): Promise<string> {
     await requireCurrentUser(uid);
     return uploadPrivateVerificationFile(uid, side, file);
   },
 
+  // Saves identity details and any newly uploaded documents.
   async savePrivateVerificationInfo(uid: string, updates: PrivateVerificationUpdates): Promise<void> {
     const user = await requireCurrentUser(uid);
     const { data: existing, error: existingError } = await supabase.from('profile_private')
@@ -297,7 +311,7 @@ export const userService = {
     }
   },
 
-  // Create a new user
+  // Creates a profile and its private identity record.
   async createUser(userData: Omit<UserProfile, 'createdAt' | 'updatedAt'>): Promise<void> {
     const {
       uid, email, idNumber, idType, nic, idFrontImage, idBackImage, ...profile
@@ -321,6 +335,7 @@ export const userService = {
     if (privateError) throw privateError;
   },
 
+  // Loads and normalizes a user's public profile.
   async getPublicUser(uid: string): Promise<UserProfile | null> {
     const { data, error } = await supabase.from('profiles').select('*').eq('id', uid).maybeSingle();
     if (error) throw error;
@@ -328,7 +343,7 @@ export const userService = {
     return this.normalizeUser({ ...data, uid });
   },
 
-  // Get user by ID, including private identity data only for the signed-in owner.
+  // Loads a profile and includes private data only for its signed-in owner.
   async getUser(uid: string): Promise<UserProfile | null> {
     const profile = await this.getPublicUser(uid);
     if (!profile) return null;
@@ -351,16 +366,7 @@ export const userService = {
     return this.normalizeUser({ ...profile, ...signedPrivateData, uid });
   },
 
-  // Real-time listener — use on Profile and PublicProfile pages so edits from
-  // EditProfile are reflected instantly without a manual refresh.
-  // Returns an unsubscribe function; call it inside useEffect cleanup.
-  //
-  // Usage:
-  //   useEffect(() => {
-  //     if (!uid) return;
-  //     const unsub = userService.getUserStream(uid, setUserData);
-  //     return unsub;
-  //   }, [uid]);
+  // Streams profile updates and returns a function to stop listening.
   getUserStream(
     uid: string,
     onData: (profile: UserProfile | null) => void,
@@ -393,6 +399,7 @@ export const userService = {
     };
   },
 
+  // Normalizes profile fields from the database into the app's user shape.
   normalizeUser(data: Record<string, unknown>): UserProfile {
     return {
       ...data,
@@ -419,7 +426,7 @@ export const userService = {
     } as UserProfile;
   },
 
-  // Update user profile with validation
+  // Updates public profile fields and any provided private identity fields.
   async updateUser(
     uid: string,
     updates: Partial<UserProfile>
@@ -453,12 +460,11 @@ export const userService = {
     }
   },
 
-  // Update personal information with validation
+  // Validates and saves a user's personal and address information.
   async updatePersonalInfo(
     uid: string,
     personalInfo: PersonalInfo
   ): Promise<void> {
-    // Basic validation
     if (personalInfo.phoneNumber && !/^\d{9}$/.test(personalInfo.phoneNumber.replace(/\s/g, ''))) {
       throw new Error('Phone number must be 9 digits');
     }
@@ -513,12 +519,11 @@ export const userService = {
     }
   },
 
-  // Update service information
+  // Saves a provider's services under both supported field names.
   async updateServiceInfo(
     uid: string,
     serviceInfo: ServiceInfo
   ): Promise<void> {
-    // Validate services array
     if (serviceInfo.availableServices && !Array.isArray(serviceInfo.availableServices)) {
       throw new Error('Available services must be an array');
     }
@@ -533,6 +538,7 @@ export const userService = {
     if (error) throw error;
   },
 
+  // Updates education, certification, experience, project, or social details.
   async updateProfileSections(
     uid: string,
     sections: Partial<Pick<UserProfile, 'education' | 'certifications' | 'experience' | 'projects' | 'socialLinks'>>
@@ -544,11 +550,13 @@ export const userService = {
     if (error) throw error;
   },
 
+  // Changes the signed-in user's password.
   async updatePassword(newPassword: string): Promise<void> {
     const { error } = await supabase.auth.updateUser({ password: newPassword });
     if (error) throw error;
   },
 
+  // Prevents client-side account deletion without a trusted server function.
   async deleteUser(uid: string): Promise<void> {
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError) throw authError;
@@ -556,12 +564,14 @@ export const userService = {
     throw new Error('Account deletion must be handled by a trusted server-side function.');
   },
 
+  // Lists profiles with the requested role.
   async getUsersByRole(role: UserProfile['role']): Promise<UserProfile[]> {
     const { data, error } = await supabase.from('profiles').select('*').eq('role', role);
     if (error) throw error;
     return (data ?? []).map((profile) => this.normalizeUser({ ...profile, uid: profile.id }));
   },
 
+  // Finds service providers whose profile matches the query.
   async searchServiceProviders(queryText: string, maxResults = 6): Promise<UserProfile[]> {
     const normalizedQuery = String(queryText).toLowerCase().trim();
     if (!normalizedQuery) return [];
@@ -600,18 +610,21 @@ export const userService = {
     return scored;
   },
 
+  // Checks whether a profile exists.
   async userExists(uid: string): Promise<boolean> {
     const { data, error } = await supabase.from('profiles').select('id').eq('id', uid).maybeSingle();
     if (error) throw error;
     return Boolean(data);
   },
 
+  // Loads a user's available services.
   async getUserServices(uid: string): Promise<string[] | undefined> {
     const { data, error } = await supabase.from('profiles').select('availableServices,services').eq('id', uid).maybeSingle();
     if (error) throw error;
     return data ? getServiceList(data) : undefined;
   },
 
+  // Returns the personal information fields used by profile forms.
   async getUserPersonalInfo(uid: string): Promise<PersonalInfo | null> {
     const profile = await this.getUser(uid);
     return profile ? {

@@ -23,13 +23,13 @@ const toastStyles: Record<ToastType, string> = {
   info: "border-blue-200 bg-blue-50 text-blue-900",
 };
 
+// Replaces native browser alerts with informational toast messages.
 const AlertInterceptor = () => {
   const { showToast } = useToast();
 
   useEffect(() => {
     const nativeAlert = window.alert;
-    const win = window as any;
-    win.alert = (message?: any) => {
+    window.alert = (message?: unknown) => {
       showToast(String(message ?? ""), "info");
     };
     return () => {
@@ -40,13 +40,16 @@ const AlertInterceptor = () => {
   return null;
 };
 
+// Displays toast messages and removes them after a short delay.
 export const ToastProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
+  // Removes a toast by its ID.
   const removeToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((toast) => toast.id !== id));
   }, []);
 
+  // Adds a toast and schedules it for removal.
   const showToast = useCallback(
     (message: string, type: ToastType = "info", title?: string) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -75,6 +78,7 @@ export const ToastProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   );
 };
 
+// Returns toast actions or throws when used outside its provider.
 export const useToast = () => {
   const context = useContext(ToastContext);
   if (context === undefined) {

@@ -10,6 +10,7 @@ interface RoleBasedRouteProps {
   requireVerifiedProvider?: boolean;
 }
 
+// Restricts a route to selected roles and verified providers when required.
 const RoleBasedRoute: React.FC<RoleBasedRouteProps> = ({ 
   children, 
   allowedRoles, 
@@ -20,7 +21,6 @@ const RoleBasedRoute: React.FC<RoleBasedRouteProps> = ({
   const { currentUser, userProfile, userRole, loading } = useAuth();
   const location = useLocation();
 
-  // Show loading spinner while auth is being resolved
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
@@ -32,19 +32,15 @@ const RoleBasedRoute: React.FC<RoleBasedRouteProps> = ({
     );
   }
 
-  // If user is not signed in, redirect to sign-in page
   if (!currentUser) {
-  return <Navigate to={redirectTo || '/selectrole'} state={{ from: location }} replace />;
+    return <Navigate to={redirectTo || '/selectrole'} state={{ from: location }} replace />;
   }
 
-  // If user role is not in the allowed roles
   if (userRole && !allowedRoles.includes(userRole)) {
-    // If a fallback component is provided, show it
     if (fallback) {
       return <>{fallback}</>;
     }
     
-    // Otherwise, redirect to an appropriate page based on user role
     if (userRole === 'seeker') {
       return <Navigate to="/" replace />;
     } else if (userRole === 'service_provider') {
@@ -53,7 +49,6 @@ const RoleBasedRoute: React.FC<RoleBasedRouteProps> = ({
       return <Navigate to="/admin/dashboard" replace />;
     }
     
-    // Default fallback
     return <Navigate to="/selectrole" replace />;
   }
 
@@ -65,7 +60,6 @@ const RoleBasedRoute: React.FC<RoleBasedRouteProps> = ({
     return <Navigate to="/profile" state={{ from: location }} replace />;
   }
 
-  // If user has the correct role, show the children
   return <>{children}</>;
 };
 

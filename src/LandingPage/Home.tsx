@@ -31,14 +31,9 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
-// Make sure these paths match your actual project structure
 import Img from "../assets/Backgrounds/Landingpage.webp";
 import man from "../assets/LandingPage/man.png";
 import Logo from "../assets/logo2.png";
-
-/* -------------------------------------------------------------------------- */
-/*  DATA                                                                      */
-/* -------------------------------------------------------------------------- */
 
 const servicesList = [
   "Plumbing",
@@ -134,15 +129,12 @@ const steps = [
   },
 ];
 
-/* -------------------------------------------------------------------------- */
-/*  HELPERS                                                                   */
-/* -------------------------------------------------------------------------- */
-
+// Checks whether the user prefers reduced motion.
 const prefersReducedMotion = () =>
   typeof window !== "undefined" &&
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-// Fires once when the element first scrolls into view
+// Tracks when an element first enters the viewport.
 function useInView<T extends HTMLElement>(
   threshold = 0.2
 ): [RefObject<T>, boolean] {
@@ -172,6 +164,7 @@ function useInView<T extends HTMLElement>(
   return [ref as RefObject<T>, inView];
 }
 
+// Reveals its contents when they enter the viewport.
 const Reveal = ({
   children,
   delay = 0,
@@ -195,6 +188,7 @@ const Reveal = ({
   );
 };
 
+// Counts up to a value when the component becomes visible.
 const CountUp = ({ to, run }: { to: number; run: boolean }) => {
   const [value, setValue] = useState(0);
 
@@ -220,7 +214,7 @@ const CountUp = ({ to, run }: { to: number; run: boolean }) => {
   return <>{value}</>;
 };
 
-// Shared checkbox list used in the desktop dropdown and the filter drawer
+// Renders the available service checkboxes.
 const ServiceCheckboxes = ({
   selected,
   onToggle,
@@ -248,17 +242,12 @@ const ServiceCheckboxes = ({
   </div>
 );
 
-/* -------------------------------------------------------------------------- */
-/*  PAGE                                                                      */
-/* -------------------------------------------------------------------------- */
-
+// Renders the landing page and its service filters.
 const HomePage = () => {
-  // Main UI states
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [citySearch, setCitySearch] = useState("");
 
-  // Filter data states
   const [selectedServices, setSelectedServices] = useState<string[]>([
     "Plumbing",
   ]);
@@ -275,8 +264,7 @@ const HomePage = () => {
   const [coverageRef, coverageInView] = useInView<HTMLDivElement>(0.25);
   const [stepsRef, stepsInView] = useInView<HTMLDivElement>(0.3);
 
-  /* ---- search / navigation ---- */
-
+  // Opens the browse page with the currently selected filters.
   const navigateToBrowsePlace = () => {
     const params = new URLSearchParams();
 
@@ -294,23 +282,26 @@ const HomePage = () => {
     navigate(`/browseplace?${params.toString()}`);
   };
 
-  // Jump straight to BrowsePlace with one specific filter (used by the sections below the hero)
+  // Opens the browse page with one filter from a landing section.
   const go = (params: Record<string, string>) => {
     navigate(`/browseplace?${new URLSearchParams(params).toString()}`);
   };
 
-  /* ---- toggles ---- */
-
+  // Adds an item to a list or removes it if it is already selected.
   const toggleIn = (list: string[], item: string) =>
     list.includes(item) ? list.filter((i) => i !== item) : [...list, item];
 
+  // Toggles a service filter.
   const toggleService = (s: string) =>
     setSelectedServices((prev) => toggleIn(prev, s));
+  // Toggles a province filter.
   const toggleProvince = (p: string) =>
     setSelectedProvinces((prev) => toggleIn(prev, p));
+  // Toggles a district filter.
   const toggleDistrict = (d: string) =>
     setSelectedDistricts((prev) => toggleIn(prev, d));
 
+  // Clears all selected search filters.
   const resetFilters = () => {
     setSelectedServices([]);
     setPriceMin("1500");
@@ -321,11 +312,9 @@ const HomePage = () => {
     setCitySearch("");
   };
 
-  /* ---- effects ---- */
-
-  // Close the service dropdown when clicking outside of it
   useEffect(() => {
     if (!isDropdownOpen) return;
+    // Closes the service dropdown after an outside click.
     const onDown = (e: MouseEvent) => {
       if (
         dropdownRef.current &&
@@ -338,11 +327,11 @@ const HomePage = () => {
     return () => document.removeEventListener("mousedown", onDown);
   }, [isDropdownOpen]);
 
-  // Lock page scroll and allow Escape while the drawer is open
   useEffect(() => {
     if (!isFilterOpen) return;
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    // Closes the filter drawer when the user presses Escape.
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setIsFilterOpen(false);
     };
@@ -353,7 +342,7 @@ const HomePage = () => {
     };
   }, [isFilterOpen]);
 
-  // Gentle mouse parallax on the hero character (desktop only)
+  // Moves the hero image slightly with the pointer.
   const handleHeroMouseMove = (e: React.MouseEvent<HTMLElement>) => {
     if (!manRef.current || prefersReducedMotion()) return;
     const x = e.clientX / window.innerWidth - 0.5;
@@ -363,11 +352,10 @@ const HomePage = () => {
     }px, 0)`;
   };
 
+  // Resets the hero image position when the pointer leaves.
   const handleHeroMouseLeave = () => {
     if (manRef.current) manRef.current.style.transform = "translate3d(0,0,0)";
   };
-
-  /* ---- hero wordmark ---- */
 
   const wordmark: { char: string; accent: boolean }[] = [
     ..."FixIT".split("").map((char) => ({ char, accent: false })),
@@ -376,7 +364,6 @@ const HomePage = () => {
 
   return (
     <div className="w-full font-sans text-[#2C3E50]">
-      {/* Keyframes only. All styling below is Tailwind. */}
       <style>{`
         @keyframes letterDrop {
           from { opacity: 0; transform: translateY(16px) rotate(-5deg); filter: blur(8px); }
@@ -412,15 +399,11 @@ const HomePage = () => {
         }
       `}</style>
 
-      {/* ====================================================================
-          HERO
-      ==================================================================== */}
       <section
         onMouseMove={handleHeroMouseMove}
         onMouseLeave={handleHeroMouseLeave}
         className="relative overflow-hidden flex flex-col items-center"
       >
-        {/* Background */}
         <div className="absolute inset-0 z-0 overflow-hidden">
           <img
             src={Img}
@@ -429,7 +412,6 @@ const HomePage = () => {
           />
         </div>
 
-        {/* Character */}
         <div className="absolute bottom-0 left-1/2 -translate-x-1/2 z-10 w-full flex justify-center pointer-events-none">
           <div
             ref={manRef}
@@ -445,9 +427,7 @@ const HomePage = () => {
           </div>
         </div>
 
-        {/* Content */}
         <div className="relative z-20 flex flex-col items-center w-full lg:h-screen min-h-[640px] pt-16 md:pt-10 pb-8 px-4 sm:px-6 justify-between">
-          {/* Wordmark */}
           <div className="flex flex-col items-center text-center">
             <h1
               aria-label="FixITNow"
@@ -474,9 +454,7 @@ const HomePage = () => {
             </p>
           </div>
 
-          {/* Bottom UI */}
           <div className="w-full flex flex-col items-center mt-auto mb-4 md:mb-8 z-30">
-            {/* Search bar */}
             <div
               style={{ animationDelay: "1.15s" }}
               className="w-full max-w-4xl flex items-center justify-between gap-2 p-2 rounded-xl md:rounded-full bg-white/80 md:bg-white shadow-xl backdrop-blur-sm transition-shadow duration-300 focus-within:shadow-[0_20px_60px_-12px_rgba(0,114,209,0.45)] animate-[uiRise_0.9s_cubic-bezier(0.2,0.8,0.2,1)_both] motion-reduce:animate-none"
@@ -495,7 +473,6 @@ const HomePage = () => {
                 />
               </div>
 
-              {/* Service type dropdown */}
               <div
                 ref={dropdownRef}
                 className="relative hidden md:flex items-center border-l border-gray-200"
@@ -533,7 +510,6 @@ const HomePage = () => {
                 )}
               </div>
 
-              {/* Filters button */}
               <button
                 onClick={() => setIsFilterOpen(true)}
                 className="flex items-center justify-center gap-2 bg-white text-gray-500 rounded-lg md:rounded-full px-3 py-3 h-12 md:h-14 md:px-6 md:border-l md:border-gray-200 hover:text-[#0072D1] transition-colors"
@@ -542,7 +518,6 @@ const HomePage = () => {
                 <span className="hidden md:block text-sm">Filters</span>
               </button>
 
-              {/* Find button */}
               <button
                 onClick={navigateToBrowsePlace}
                 className="relative overflow-hidden flex items-center justify-center gap-2 px-8 md:px-10 h-14 md:h-16 rounded-lg md:rounded-full bg-[#FF5A00] text-white font-bold text-sm md:text-lg shadow-lg transition-all duration-300 hover:bg-black hover:scale-105 active:scale-95 group flex-shrink-0"
@@ -556,7 +531,6 @@ const HomePage = () => {
               </button>
             </div>
 
-            {/* Blue info box */}
             <div
               style={{ animationDelay: "1.35s" }}
               className="hidden md:flex w-full max-w-3xl bg-[#0072D1] rounded-full p-2 items-center shadow-2xl relative mt-4 animate-[uiRise_0.9s_cubic-bezier(0.2,0.8,0.2,1)_both] motion-reduce:animate-none"
@@ -582,9 +556,6 @@ const HomePage = () => {
         </div>
       </section>
 
-      {/* ====================================================================
-          SERVICES  (left column sticks while the list scrolls)
-      ==================================================================== */}
       <section className="bg-white px-4 sm:px-6 py-20 md:py-28">
         <div className="max-w-6xl mx-auto grid gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] lg:gap-20">
           <div className="lg:sticky lg:top-24 lg:self-start">
@@ -625,9 +596,6 @@ const HomePage = () => {
         </div>
       </section>
 
-      {/* ====================================================================
-          HOW IT WORKS  (a real sequence, so the numbers stay)
-      ==================================================================== */}
       <section className="bg-[#F3F8FD] px-4 sm:px-6 py-20 md:py-28">
         <div className="max-w-6xl mx-auto">
           <Reveal>
@@ -637,7 +605,6 @@ const HomePage = () => {
           </Reveal>
 
           <div ref={stepsRef} className="relative mt-14">
-            {/* Connector line that draws itself (desktop) */}
             <div className="hidden md:block absolute top-7 left-7 right-7 h-0.5 bg-[#0072D1]/15">
               <div
                 className={`h-full bg-[#FF5A00] origin-left transition-transform duration-[1600ms] ease-out motion-reduce:transition-none motion-reduce:scale-x-100 ${
@@ -675,9 +642,6 @@ const HomePage = () => {
         <About />
       </div>
 
-      {/* ====================================================================
-          COVERAGE  (built from the real province / city data above)
-      ==================================================================== */}
       <section className="bg-[#00294D] text-white px-4 sm:px-6 py-20 md:py-28 overflow-hidden">
         <div
           ref={coverageRef}
@@ -740,11 +704,7 @@ const HomePage = () => {
         </div>
       </section>
 
-      {/* ====================================================================
-          EMERGENCY
-      ==================================================================== */}
       <section className="relative bg-[#FF5A00] text-white px-4 sm:px-6 py-20 md:py-24 overflow-hidden">
-        {/* Pulsing rings: the one ambient loop on the page */}
         <div
           aria-hidden="true"
           className="absolute -right-24 top-1/2 -translate-y-1/2 w-72 h-72 pointer-events-none"
@@ -784,9 +744,6 @@ const HomePage = () => {
 
       
 
-      {/* ====================================================================
-          FILTER DRAWER
-      ==================================================================== */}
       {isFilterOpen && (
         <div
           role="dialog"
@@ -800,7 +757,6 @@ const HomePage = () => {
           />
 
           <div className="relative w-full md:w-[450px] bg-white h-full flex flex-col shadow-2xl overflow-hidden animate-[drawerIn_0.35s_cubic-bezier(0.2,0.8,0.2,1)_both] motion-reduce:animate-none">
-            {/* Header */}
             <div className="flex justify-between items-center p-5 border-b border-gray-100">
               <div className="flex items-center gap-2 text-gray-800">
                 <SlidersHorizontal className="w-5 h-5 text-[#FF5A00]" />
@@ -815,9 +771,7 @@ const HomePage = () => {
               </button>
             </div>
 
-            {/* Scrollable content */}
             <div className="flex-1 overflow-y-auto p-6 space-y-8 custom-scrollbar">
-              {/* Price range */}
               <div>
                 <h3 className="text-xs font-bold text-gray-500 tracking-wider mb-3 uppercase">
                   Price Range
@@ -846,7 +800,6 @@ const HomePage = () => {
                 </div>
               </div>
 
-              {/* Emergency */}
               <div>
                 <h3 className="text-xs font-bold text-gray-500 tracking-wider mb-3 uppercase">
                   Emergency Service Needed
@@ -875,7 +828,6 @@ const HomePage = () => {
                 </div>
               </div>
 
-              {/* Service type */}
               <div>
                 <h3 className="text-xs font-bold text-gray-500 tracking-wider mb-4 uppercase">
                   Service Type
@@ -886,7 +838,6 @@ const HomePage = () => {
                 />
               </div>
 
-              {/* Location */}
               <div>
                 <h3 className="text-xs font-bold text-gray-500 tracking-wider mb-4 uppercase">
                   Location
@@ -930,7 +881,6 @@ const HomePage = () => {
               </div>
             </div>
 
-            {/* Footer buttons */}
             <div className="p-5 border-t border-gray-100 flex flex-col gap-3 bg-white">
               <button
                 onClick={() => setIsFilterOpen(false)}

@@ -2,8 +2,8 @@ import Home from "./Home";
 
 import MiniFindService from "./MiniFindService";
 import MiniAddPost from "./MiniAddPost";
-import Footer from "../Components/Footer";
 
+// Combines the landing page sections.
 function App() {
   return (
     <>

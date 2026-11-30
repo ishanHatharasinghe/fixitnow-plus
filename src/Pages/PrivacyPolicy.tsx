@@ -6,7 +6,6 @@ import {
 } from "lucide-react";
 
 const PrivacyPolicy = () => {
-  // 16 Comprehensive Privacy Clauses
   const sections = [
     {
       title: "1. Account Information",

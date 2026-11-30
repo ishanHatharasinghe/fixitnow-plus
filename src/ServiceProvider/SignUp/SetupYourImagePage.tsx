@@ -9,22 +9,14 @@ const SetupYourImagePage = () => {
   
   const [localError, setLocalError] = useState("");
 
-  /**
-   * CRITICAL: This is the final submission step.
-   * When 'Complete Setup' is clicked, it will:
-   * 1. Call completeSignup() which creates the Supabase Auth account and profile
-   * 2. Clear context data
-   * 3. Navigate to success screen
-   */
+  // Completes signup and opens the confirmation screen.
   const handleCompleteSetup = async () => {
     try {
       setLocalError("");
       await completeSignup();
-      // If successful, navigate to completion screen
       navigate('/signup/complete');
-    } catch (error: any) {
-      // Error is already set in context via submitError, but also show locally
-      setLocalError(error.message || "Failed to complete setup. Please try again.");
+    } catch (error: unknown) {
+      setLocalError(error instanceof Error ? error.message : "Failed to complete setup. Please try again.");
     }
   };
 

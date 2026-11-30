@@ -2,12 +2,12 @@ import React from "react";
 import { useNavigate } from "react-router-dom";
 import logo from "../assets/logo.png";
 
+// Lets service providers choose whether to sign in or register.
 const AlreadyHaveAccount: React.FC = () => {
   const navigate = useNavigate();
   return (
     <div className="flex min-h-screen w-full items-center justify-center bg-white px-4">
       <div className="flex flex-col items-center space-y-2 text-center w-full max-w-md">
-        {/* Logo */}
         <div className="relative w-40 md:w-64 flex items-center justify-center mb-2">
           <img
             src={logo}
@@ -16,17 +16,14 @@ const AlreadyHaveAccount: React.FC = () => {
           />
         </div>
 
-        {/* Heading */}
         <h1 className="font-rostex text-3xl md:text-4xl uppercase tracking-wide leading-[1.1]">
           <span className="text-[#FF5A00]">ALREADY HAVE</span>
           <br />
           <span className="text-[#0072D1]">ACCOUNT ?</span>
         </h1>
 
-        {/* Spacer */}
         <div className="h-8" />
 
-        {/* Buttons */}
         <div className="flex flex-col w-full max-w-sm gap-3">
           <button
             onClick={() => navigate("/welcomeback")}

@@ -4,6 +4,7 @@ import { supabase } from "../../lib/supabase";
 import { useNavigate } from "react-router-dom";
 import Img from "../../assets/Backgrounds/loginscreen.png";
 
+// Signs in a user and routes them according to their account role.
 const WelcomeBackPage = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState('');
@@ -15,6 +16,7 @@ const WelcomeBackPage = () => {
   const [resendMessage, setResendMessage] = useState('');
   const navigate = useNavigate();
 
+  // Authenticates the user and loads their account role.
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -59,6 +61,7 @@ const WelcomeBackPage = () => {
     }
   };
 
+  // Resends the signup confirmation email.
   const handleResendConfirmation = async () => {
     const normalizedEmail = email.trim().toLowerCase();
     if (!normalizedEmail) {

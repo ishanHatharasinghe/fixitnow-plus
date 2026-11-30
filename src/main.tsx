@@ -4,6 +4,7 @@ import { BrowserRouter } from "react-router-dom";
 import "./index.css";
 import App from "./App.tsx";
 
+// Wraps the app in the browser router.
 function Root() {
   return (
     <BrowserRouter>
@@ -18,6 +19,7 @@ createRoot(document.getElementById("root")!).render(
   </StrictMode>
 );
 
+// Hides the static preloader after the app font is ready.
 async function hideInitialPreloader() {
   const initialPreloader = document.getElementById('initial-preloader');
   if (!initialPreloader) return;
@@ -41,7 +43,6 @@ async function hideInitialPreloader() {
   }, 300);
 }
 
-// Hide initial preloader once React has mounted, but only after the custom font is ready.
 requestAnimationFrame(() => {
   void hideInitialPreloader();
 });

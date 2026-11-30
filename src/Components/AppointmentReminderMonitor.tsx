@@ -3,6 +3,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { bookingService, type Booking } from "../services/bookingService";
 import { notificationService } from "../services/notificationService";
 
+// Sends appointment reminders to the signed-in customer or provider.
 const AppointmentReminderMonitor = () => {
   const { currentUser, userRole } = useAuth();
   const bookingsRef = useRef<Booking[]>([]);
@@ -12,6 +13,7 @@ const AppointmentReminderMonitor = () => {
     bookingsRef.current = [];
     if (!currentUser?.uid || userRole === "admin") return;
 
+    // Checks approved bookings and sends reminders that are due.
     const checkReminders = () => {
       if (checkingRef.current || document.visibilityState !== "visible") return;
 
@@ -45,6 +47,7 @@ const AppointmentReminderMonitor = () => {
       })();
     };
 
+    // Stores the latest bookings and checks for reminders.
     const updateBookings = (bookings: Booking[]) => {
       bookingsRef.current = bookings;
       checkReminders();
@@ -54,6 +57,7 @@ const AppointmentReminderMonitor = () => {
       ? bookingService.subscribeToProviderBookings(currentUser.uid, updateBookings)
       : bookingService.subscribeToCustomerBookings(currentUser.uid, updateBookings);
     const intervalId = window.setInterval(checkReminders, 60_000);
+    // Checks reminders when the page becomes visible again.
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") checkReminders();
     };

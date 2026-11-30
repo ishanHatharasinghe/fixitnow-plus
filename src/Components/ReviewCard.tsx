@@ -12,6 +12,7 @@ interface ReviewCardProps {
   isLoading?: boolean;
 }
 
+// Displays a review with rating, reactions, and permitted actions.
 const ReviewCard: React.FC<ReviewCardProps> = ({
   review,
   currentUserId,
@@ -26,33 +27,27 @@ const ReviewCard: React.FC<ReviewCardProps> = ({
   const [userHasReacted, setUserHasReacted] = useState(false);
   const [likeCount, setLikeCount] = useState(review.likes || 0);
 
-  // ── Auth check ───────────────────────────────────────────────────────────────
   const isAuthenticated = !!currentUserId;
 
-  // ── Permission flags ─────────────────────────────────────────────────────────
-
-  // ANY authenticated user (seeker, service_provider, admin) can react
   const canReact = isAuthenticated;
 
-  // The reviewer (seeker) OR admin can edit their own review / any review
   const canEdit =
     isAuthenticated &&
     (currentUserId === review.reviewerId ||
       userRole === 'admin');
 
-  // Reviewer, service provider of that post, or admin can delete
   const canDelete =
     isAuthenticated &&
     (currentUserId === review.reviewerId ||
       currentUserId === review.serviceProviderId ||
       userRole === 'admin');
 
-  // ── Initialise reaction state from Supabase ──────────────────────────────────
   useEffect(() => {
     if (!isAuthenticated) return;
 
     let cancelled = false;
 
+    // Loads the current user's reaction state for this review.
     const checkReaction = async () => {
       try {
         const hasReacted = await reviewService.hasUserReacted(review.id, currentUserId);
@@ -66,22 +61,16 @@ const ReviewCard: React.FC<ReviewCardProps> = ({
     return () => { cancelled = true; };
   }, [review.id, currentUserId, isAuthenticated]);
 
-  // ── Handlers ─────────────────────────────────────────────────────────────────
-
+  // Deletes the review and closes the confirmation dialog.
   const handleDelete = async (reason?: string) => {
     await onDelete(review.id, reason);
     setShowDeleteModal(false);
   };
 
-  /**
-   * Toggle heart reaction.
-   * Open to ALL authenticated users regardless of role.
-   * Uses optimistic UI update then confirms with server response.
-   */
+  // Toggles the reaction and reconciles the optimistic state with the server.
   const handleToggleReaction = async () => {
     if (!canReact || isReacting || isLoading) return;
 
-    // Optimistic update
     const optimisticReacted = !userHasReacted;
     const optimisticCount = optimisticReacted ? likeCount + 1 : likeCount - 1;
     setUserHasReacted(optimisticReacted);
@@ -90,11 +79,9 @@ const ReviewCard: React.FC<ReviewCardProps> = ({
     setIsReacting(true);
     try {
       const result = await reviewService.toggleReaction(review.id, currentUserId);
-      // Confirm with server truth
       setUserHasReacted(result.liked);
       setLikeCount(result.count);
     } catch (err) {
-      // Roll back optimistic update on failure
       setUserHasReacted(!optimisticReacted);
       setLikeCount(likeCount);
       console.error('Error toggling reaction:', err);
@@ -103,8 +90,7 @@ const ReviewCard: React.FC<ReviewCardProps> = ({
     }
   };
 
-  // ── Helpers ──────────────────────────────────────────────────────────────────
-
+  // Formats a review date for display.
   const formatDate = (date: Date | string): string => {
     try {
       const d = new Date(date);
@@ -118,17 +104,13 @@ const ReviewCard: React.FC<ReviewCardProps> = ({
     }
   };
 
-  // ── Render ───────────────────────────────────────────────────────────────────
-
   return (
     <>
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 hover:shadow-md transition-shadow">
 
-        {/* ── Header ── */}
         <div className="flex items-start justify-between mb-4">
           <div className="flex items-start gap-3 flex-1">
 
-            {/* Avatar */}
             <div className="w-12 h-12 rounded-full bg-gradient-to-br from-blue-100 to-blue-200 flex items-center justify-center flex-shrink-0">
               {review.reviewerAvatar ? (
                 <img
@@ -141,7 +123,6 @@ const ReviewCard: React.FC<ReviewCardProps> = ({
               )}
             </div>
 
-            {/* Reviewer name + meta */}
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 mb-1">
                 <h4 className="font-semibold text-gray-900 text-sm truncate">
@@ -166,7 +147,6 @@ const ReviewCard: React.FC<ReviewCardProps> = ({
             </div>
           </div>
 
-          {/* ── Actions dropdown (edit / delete) ── */}
           {(canEdit || canDelete) && (
             <div className="relative">
               <button
@@ -180,7 +160,6 @@ const ReviewCard: React.FC<ReviewCardProps> = ({
 
               {showActions && (
                 <>
-                  {/* Click-away backdrop */}
                   <div
                     className="fixed inset-0 z-0"
                     onClick={() => setShowActions(false)}
@@ -213,23 +192,16 @@ const ReviewCard: React.FC<ReviewCardProps> = ({
           )}
         </div>
 
-        {/* ── Comment body ── */}
         <div className="mb-4">
           <p className="text-gray-700 text-sm leading-relaxed">{review.comment}</p>
         </div>
 
-        {/* ── Footer: star summary + heart reaction ── */}
         <div className="flex items-center justify-between pt-3 border-t border-gray-50">
           <div className="flex items-center gap-1 text-xs text-gray-500">
             <Star className="w-3 h-3 text-yellow-400 fill-yellow-400" />
             <span>{review.rating} out of 5</span>
           </div>
 
-          {/*
-           * Heart button — visible to ALL authenticated users.
-           * canReact = isAuthenticated, so seekers, providers, and admins
-           * can all like a review. Unauthenticated visitors see nothing.
-           */}
           {canReact && (
             <button
               onClick={handleToggleReaction}
@@ -252,7 +224,6 @@ const ReviewCard: React.FC<ReviewCardProps> = ({
         </div>
       </div>
 
-      {/* ── Delete confirmation modal ── */}
       <DeleteConfirmationModal
         isOpen={showDeleteModal}
         onClose={() => setShowDeleteModal(false)}

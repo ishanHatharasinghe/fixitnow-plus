@@ -2,7 +2,6 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Search, ChevronLeft, ChevronRight, ArrowRight } from "lucide-react";
 
-// Images
 import MainImage from "../assets/AboutSection/mainimg.webp";
 import Image1 from "../assets/AboutSection/img1.webp";
 import Image2 from "../assets/AboutSection/img2.webp";
@@ -43,15 +42,19 @@ const cardsData = [
   }
 ];
 
+// Introduces the platform and its main features.
 const About = () => {
   const navigate = useNavigate();
   const [currentCard, setCurrentCard] = useState(0);
 
+  // Advances the feature carousel to the next card.
   const nextCard = () =>
     setCurrentCard((prev) => (prev === cardsData.length - 1 ? 0 : prev + 1));
+  // Moves the feature carousel to the previous card.
   const prevCard = () =>
     setCurrentCard((prev) => (prev === 0 ? cardsData.length - 1 : prev - 1));
 
+  // Scrolls to the contact section.
   const handleContactScroll = () => {
     const el = document.getElementById("contact");
     if (el) {
@@ -61,9 +64,7 @@ const About = () => {
 
   return (
     <section className="w-full max-w-[1400px] mx-auto px-6 py-12 md:py-20 font-sans">
-      {/* --- TOP SECTION --- */}
       <div className="flex flex-col md:flex-row items-center gap-10 md:gap-16 mb-16">
-        {/* Left: Text */}
         <div className="flex-1 flex flex-col items-center md:items-start text-center md:text-left">
           <h2 className="font-rostex text-4xl sm:text-5xl md:text-[70px]  uppercase tracking-wide leading-[1.1] mb-6">
             <span className="text-[#0072D1]">WHO WE</span>
@@ -88,9 +89,7 @@ const About = () => {
             your community.
           </p>
 
-          {/* Buttons */}
           <div className="flex flex-col sm:flex-row gap-4 w-full sm:w-auto">
-            {/* Contact Button — border blue, hover bg black */}
             <button
               onClick={handleContactScroll}
               className="relative overflow-hidden flex items-center justify-center gap-3 px-8 py-3.5 rounded-full border-2 border-[#0072D1] bg-white text-[#0072D1] font-bold text-lg transition-all duration-300 hover:bg-black hover:text-white hover:border-black hover:scale-105 w-full sm:w-auto group"
@@ -102,7 +101,6 @@ const About = () => {
               <div className="absolute inset-0 bg-white/20 transform -skew-x-12 -translate-x-full group-hover:translate-x-full transition-transform duration-700 rounded-full" />
             </button>
 
-            {/* Find Services Button — orange bg, hover bg black */}
             <button
               onClick={() => navigate("/browseplace")}
               className="relative overflow-hidden flex items-center justify-center gap-3 px-8 py-3.5 rounded-full bg-[#FF5A00] text-white font-bold text-lg shadow-lg transition-all duration-300 hover:bg-black hover:scale-105 w-full sm:w-auto group"
@@ -114,7 +112,6 @@ const About = () => {
           </div>
         </div>
 
-        {/* Right: Main Image */}
         <div className="flex-1 w-full max-w-md md:max-w-none aspect-[3/2]">
           <img
             src={MainImage}
@@ -128,9 +125,6 @@ const About = () => {
         </div>
       </div>
 
-      {/* --- BOTTOM SECTION: FEATURE CARDS --- */}
-
-      {/* Desktop Grid */}
       <div className="hidden md:grid grid-cols-5 gap-4 lg:gap-6">
         {cardsData.map((card) => (
           <div
@@ -148,7 +142,6 @@ const About = () => {
                 className="w-full h-full object-cover"
               />
             </div>
-            {/* Card bottom: colored bg → white on hover, text white → black on hover */}
             <div
               className={`relative overflow-hidden h-1/2 ${card.bgColor} p-4 lg:p-6 flex items-center transition-colors duration-300 group-hover:bg-white`}
             >
@@ -161,7 +154,6 @@ const About = () => {
         ))}
       </div>
 
-      {/* Mobile Carousel */}
       <div className="md:hidden flex items-center justify-between gap-4 w-full max-w-sm mx-auto">
         <button
           onClick={prevCard}

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabase";
 import logo from "../../assets/logo.png";
 
+// Confirms signup status and directs verified users to profile setup.
 const SignupCompletePage: React.FC = () => {
   const navigate = useNavigate();
   const [needsEmailConfirmation, setNeedsEmailConfirmation] = React.useState(false);
@@ -41,12 +42,10 @@ const SignupCompletePage: React.FC = () => {
   return (
     <div className="flex min-h-screen w-full items-center justify-center bg-[#FFFFFF] px-4">
       <div className="flex flex-col items-center space-y-2 text-center w-full max-w-md">
-        {/* Logo Section */}
         <div className="relative w-40 md:w-64 flex items-center justify-center">
           <img src={logo} alt="Logo" className="w-full h-auto object-contain" />
         </div>
 
-        {/* Success State */}
         <h1 className="font-rostex text-3xl md:text-3xl tracking-wide md:tracking-wider text-[#FF5A00] font-poppins">
           Setup
         </h1>

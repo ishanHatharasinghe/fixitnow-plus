@@ -26,6 +26,7 @@ export interface AppNotification {
 type Unsubscribe = () => void;
 type NotificationRow = Record<string, unknown>;
 
+// Converts a database row into an application notification.
 function toNotification(row: NotificationRow): AppNotification {
   return {
     ...row,
@@ -33,16 +34,19 @@ function toNotification(row: NotificationRow): AppNotification {
   } as AppNotification;
 }
 
+// Sorts notifications from newest to oldest.
 function sortNewest(notifications: AppNotification[]): AppNotification[] {
   return [...notifications].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 }
 
+// Saves a notification.
 async function insertNotification(notification: Omit<AppNotification, "id" | "createdAt">): Promise<void> {
   const { error } = await supabase.from("notifications").insert(notification);
   if (error) throw error;
 }
 
 export const notificationService = {
+  // Sends a reminder when an approved booking reaches the requested stage.
   async sendAppointmentReminderIfDue(bookingId: string, stage: AppointmentReminderStage): Promise<void> {
     const { data: booking, error } = await supabase.from("bookings").select("*").eq("id", bookingId).maybeSingle();
     if (error) throw error;
@@ -110,6 +114,7 @@ export const notificationService = {
     }
   },
 
+  // Notifies a user that their post was approved.
   createApprovedNotification(recipientId: string, postId: string, postTitle: string): Promise<void> {
     return insertNotification({
       recipientId,
@@ -122,6 +127,7 @@ export const notificationService = {
     });
   },
 
+  // Notifies a user that their post was rejected.
   createRejectedNotification(recipientId: string, postId: string, postTitle: string, reason: string): Promise<void> {
     return insertNotification({
       recipientId,
@@ -134,6 +140,7 @@ export const notificationService = {
     });
   },
 
+  // Notifies a provider that their account was verified.
   createProviderVerifiedNotification(recipientId: string, providerName: string): Promise<void> {
     return insertNotification({
       recipientId,
@@ -144,6 +151,7 @@ export const notificationService = {
     });
   },
 
+  // Notifies a provider that verification was rejected.
   createProviderRejectedNotification(recipientId: string, providerName: string, reason: string): Promise<void> {
     return insertNotification({
       recipientId,
@@ -154,6 +162,7 @@ export const notificationService = {
     });
   },
 
+  // Subscribes to a user's notifications.
   subscribeToNotifications(userId: string, callback: (notifications: AppNotification[]) => void): Unsubscribe {
     let active = true;
     const refresh = () => {
@@ -178,29 +187,34 @@ export const notificationService = {
     };
   },
 
+  // Loads a user's notifications from newest to oldest.
   async getNotificationsForUser(userId: string): Promise<AppNotification[]> {
     const { data, error } = await supabase.from("notifications").select("*").eq("recipientId", userId);
     if (error) throw error;
     return sortNewest((data ?? []).map(toNotification));
   },
 
+  // Marks one notification as read.
   async markAsRead(notificationId: string): Promise<void> {
     const { error } = await supabase.from("notifications").update({ read: true }).eq("id", notificationId);
     if (error) throw error;
   },
 
+  // Marks all of a user's notifications as read.
   async markAllAsRead(userId: string): Promise<void> {
     const { error } = await supabase.from("notifications").update({ read: true })
       .eq("recipientId", userId).eq("read", false);
     if (error) throw error;
   },
 
+  // Marks all message notifications for a user as read.
   async markMessageNotificationsAsRead(userId: string): Promise<void> {
     const { error } = await supabase.from("notifications").update({ read: true })
       .eq("recipientId", userId).eq("type", "new_message").eq("read", false);
     if (error) throw error;
   },
 
+  // Notifies a user about a new message.
   createMessageNotification(recipientId: string, conversationId: string, senderName: string, messageText: string): Promise<void> {
     return insertNotification({
       recipientId,
@@ -213,6 +227,7 @@ export const notificationService = {
     });
   },
 
+  // Notifies a user when a booking's status changes.
   createBookingStatusNotification(
     recipientId: string,
     bookingId: string,
@@ -243,6 +258,7 @@ export const notificationService = {
     });
   },
 
+  // Notifies a provider about a new booking request.
   createBookingRequestNotification(
     recipientId: string,
     bookingId: string,
@@ -260,6 +276,7 @@ export const notificationService = {
     });
   },
 
+  // Notifies a provider when a customer cancels a booking.
   createBookingCancelledByCustomerNotification(
     recipientId: string,
     bookingId: string,
@@ -277,6 +294,7 @@ export const notificationService = {
     });
   },
 
+  // Notifies a customer when a provider cancels a booking.
   createBookingCancelledByProviderNotification(
     recipientId: string,
     bookingId: string,
@@ -294,6 +312,7 @@ export const notificationService = {
     });
   },
 
+  // Notifies a customer when a booking is declined with a reason.
   createBookingDeclinedWithReasonNotification(recipientId: string, bookingId: string, reason: string): Promise<void> {
     return insertNotification({
       recipientId,

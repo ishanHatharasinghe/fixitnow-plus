@@ -3,10 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import { ShieldCheck, LayoutDashboard, Search, LogOut } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 
+// Displays the administrator's account details and shortcuts.
 const AdminProfile: React.FC = () => {
   const navigate = useNavigate();
   const { currentUser, userProfile, signOut } = useAuth();
 
+  // Signs out the administrator and returns to role selection.
   const handleLogout = async () => {
     await signOut();
     navigate('/selectrole');

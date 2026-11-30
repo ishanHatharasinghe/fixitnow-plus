@@ -10,6 +10,7 @@ interface ConfirmDeletePostModalProps {
   message?: string;
 }
 
+// Confirms post deletion and shows the current loading state.
 const ConfirmDeletePostModal: React.FC<ConfirmDeletePostModalProps> = ({
   isOpen,
   onClose,

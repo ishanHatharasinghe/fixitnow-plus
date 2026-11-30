@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useMessaging } from "../contexts/MessagingContext";
@@ -12,6 +12,7 @@ import MessagingUI from "../Components/MessagingUI";
 import BookingCalendar from "../Components/BookingCalendar";
 import CancelReasonModal from "../Components/CancelReasonModal";
 
+// Displays the signed-in user's bookings and available booking actions.
 const BookingsPage: React.FC = () => {
   const navigate = useNavigate();
   const { currentUser, userRole } = useAuth();
@@ -23,8 +24,6 @@ const BookingsPage: React.FC = () => {
   const [providerNames, setProviderNames] = useState<Record<string, string>>({});
   const [customerNames, setCustomerNames] = useState<Record<string, string>>({});
   const [isMessagingOpen, setIsMessagingOpen] = useState(false);
-  const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
-  // Cancel modal state
   const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
   const [selectedBookingForCancel, setSelectedBookingForCancel] = useState<Booking | null>(null);
   const [cancelActionType, setCancelActionType] = useState<"customer_cancel" | "provider_cancel" | "provider_decline">("customer_cancel");
@@ -68,6 +67,7 @@ const BookingsPage: React.FC = () => {
     return () => subs.forEach((unsubscribe) => unsubscribe());
   }, [currentUser?.uid, isSeeker, isProvider, isAdmin]);
 
+  // Loads display names for the providers in the supplied bookings.
   const loadProviderNames = async (providerIds: string[]) => {
     const uniqIds = Array.from(new Set(providerIds)).filter(Boolean);
     if (!uniqIds.length) return;
@@ -91,6 +91,7 @@ const BookingsPage: React.FC = () => {
     }
   };
 
+  // Loads display names for the customers in the supplied bookings.
   const loadCustomerNames = async (customerIds: string[]) => {
     const uniqIds = Array.from(new Set(customerIds)).filter(Boolean);
     if (!uniqIds.length) return;
@@ -114,27 +115,23 @@ const BookingsPage: React.FC = () => {
     }
   };
 
+  // Checks whether the booking has reached a final status.
   const actionDisabled = (booking: Booking): boolean => {
-    if (booking.status === "completed" || booking.status === "declined" || booking.status === "cancelled") return true;
-    return false;
+    return ["completed", "declined", "cancelled"].includes(booking.status);
   };
 
+  // Updates a booking and notifies the customer when its status changes.
   const updateStatus = async (booking: Booking, newStatus: Exclude<Booking["status"], "pending">) => {
     try {
       await bookingService.updateBookingStatus(booking.id, newStatus);
 
-      // Notification logic based on status change:
-      // 1. When service provider approves pending booking → notify customer (user)
-      // 2. When service provider declines pending booking → notify customer (user)
       if (newStatus === "approved" && booking.status === "pending") {
-        // Service provider approved → notify customer
         await notificationService.createBookingStatusNotification(
           booking.customerId,
           booking.id,
           "approved"
         );
       } else if (newStatus === "declined" && booking.status === "pending") {
-        // Service provider declined pending booking → notify customer
         await notificationService.createBookingStatusNotification(
           booking.customerId,
           booking.id,
@@ -147,12 +144,14 @@ const BookingsPage: React.FC = () => {
     }
   };
 
+  // Opens the reason dialog for a booking action.
   const openCancelModal = (booking: Booking, actionType: "customer_cancel" | "provider_cancel" | "provider_decline") => {
     setSelectedBookingForCancel(booking);
     setCancelActionType(actionType);
     setIsCancelModalOpen(true);
   };
 
+  // Applies a cancellation or decline and notifies the other participant.
   const handleCancelReasonSubmit = async (reason: string) => {
     if (!selectedBookingForCancel) return;
 
@@ -160,9 +159,7 @@ const BookingsPage: React.FC = () => {
       const booking = selectedBookingForCancel;
 
       if (cancelActionType === "customer_cancel") {
-        // Customer/Admin cancelling an approved booking
         await bookingService.cancelBookingWithReason(booking.id, reason, booking.customerId === booking.providerId ? "admin" : "customer");
-        // Notify service provider
         if (booking.providerId !== booking.customerId) {
           await notificationService.createBookingCancelledByCustomerNotification(
             booking.providerId,
@@ -172,9 +169,7 @@ const BookingsPage: React.FC = () => {
           );
         }
       } else if (cancelActionType === "provider_cancel") {
-        // Service provider cancelling an approved booking
         await bookingService.cancelBookingWithReason(booking.id, reason, "provider");
-        // Notify customer
         await notificationService.createBookingCancelledByProviderNotification(
           booking.customerId,
           booking.id,
@@ -182,9 +177,7 @@ const BookingsPage: React.FC = () => {
           reason
         );
       } else if (cancelActionType === "provider_decline") {
-        // Service provider declining (pending or approved) booking
         await bookingService.declineBookingWithReason(booking.id, reason);
-        // Notify customer
         await notificationService.createBookingDeclinedWithReasonNotification(
           booking.customerId,
           booking.id,
@@ -200,34 +193,35 @@ const BookingsPage: React.FC = () => {
     }
   };
 
+  // Cancels a booking and asks for a reason when it is already approved.
   const handleCancel = (booking: Booking) => {
-    // Open modal for approved bookings to get reason
     if (booking.status === "approved") {
       openCancelModal(booking, "customer_cancel");
     } else {
-      // For pending bookings, just use confirm
       if (window.confirm("Are you sure you want to cancel this booking?")) {
         updateStatus(booking, "cancelled");
       }
     }
   };
 
+  // Approves a pending booking.
   const handleApprove = async (booking: Booking) => {
     await updateStatus(booking, "approved");
   };
 
+  // Opens the reason dialog before declining a booking.
   const handleDecline = (booking: Booking) => {
-    // Always open modal for decline to get reason
     openCancelModal(booking, "provider_decline");
   };
 
+  // Opens the reason dialog before cancelling a provider booking.
   const handleProviderCancel = (booking: Booking) => {
-    // Provider cancelling an approved booking
     openCancelModal(booking, "provider_cancel");
   };
 
   const { showToast } = useToast();
 
+  // Marks a booking complete once its scheduled date has arrived.
   const handleComplete = async (booking: Booking) => {
     const now = new Date();
     if (booking.bookingDate > now) {
@@ -237,11 +231,6 @@ const BookingsPage: React.FC = () => {
     await updateStatus(booking, "completed");
   };
 
-  const myTitle = useMemo(() => {
-    if (isProvider || isAdmin) return "My Appointments (as customer)";
-    return "My Appointments";
-  }, [isProvider, isAdmin]);
-
   if (!currentUser) {
     return (
       <div className="p-6 text-center">
@@ -250,11 +239,13 @@ const BookingsPage: React.FC = () => {
     );
   }
 
+  // Checks whether a booking date has arrived.
   const isPastBookingDay = (bookingDate: Date) => {
     const now = new Date();
     return bookingDate.getTime() <= now.getTime();
   };
 
+  // Renders booking details and the actions available to the current role.
   const renderBookingCard = (booking: Booking, roleContext: "customer" | "provider") => {
     const providerName = providerNames[booking.providerId] || "Provider";
     const customerName = customerNames[booking.customerId] || booking.customerName || "Customer";
@@ -281,7 +272,6 @@ const BookingsPage: React.FC = () => {
           <p><strong>Address:</strong> <a href={`https://maps.google.com/?q=${encodeURIComponent(booking.address)}`} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">{booking.address}</a></p>
           <p><strong>Home location:</strong> <a href={`https://maps.google.com/?q=${encodeURIComponent(booking.homeLocation)}`} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">{booking.homeLocation}</a></p>
           <p><strong>Date:</strong> {booking.bookingDate.toLocaleString()}</p>
-          {/* Show cancellation/decline reason if available */}
           {(booking.status === "cancelled" || booking.status === "declined") && (
             <div className="mt-3 p-3 bg-red-50 border border-red-200 rounded-xl">
               <p className="text-xs font-bold text-red-700 mb-1">
@@ -301,29 +291,23 @@ const BookingsPage: React.FC = () => {
           )}
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
-          {/* Status Management Buttons */}
-          {/* Customer/Admin can cancel if booking is not completed/declined/cancelled */}
           {(roleContext === "customer" || isAdmin) && !actionDisabled(booking) && (
             <button onClick={() => handleCancel(booking)} className="px-3 py-1.5 rounded-lg bg-red-500 text-white text-xs font-semibold hover:bg-red-600">Cancel</button>
           )}
-          {/* Provider can approve/decline pending bookings */}
           {roleContext === "provider" && booking.status === "pending" && (
             <>
               <button onClick={() => handleApprove(booking)} className="px-3 py-1.5 rounded-lg bg-green-500 text-white text-xs font-semibold hover:bg-green-600">Approve</button>
               <button onClick={() => handleDecline(booking)} className="px-3 py-1.5 rounded-lg bg-orange-500 text-white text-xs font-semibold hover:bg-orange-600">Decline</button>
             </>
           )}
-          {/* Provider can cancel approved bookings (with reason popup) */}
           {roleContext === "provider" && booking.status === "approved" && (
             <button onClick={() => handleProviderCancel(booking)} className="px-3 py-1.5 rounded-lg bg-red-500 text-white text-xs font-semibold hover:bg-red-600">Cancel</button>
           )}
-          {/* Mark as completed for approved bookings on past dates */}
           {isPastBookingDay(booking.bookingDate) && booking.status === "approved" && (
             <button onClick={() => handleComplete(booking)} className="px-3 py-1.5 rounded-lg bg-blue-500 text-white text-xs font-semibold hover:bg-blue-600">Mark Completed</button>
           )}
         </div>
         
-        {/* Navigation Buttons */}
         <div className="mt-3 flex flex-wrap gap-2 border-t border-gray-100 pt-3">
           <button
             onClick={() => {
@@ -418,13 +402,11 @@ const BookingsPage: React.FC = () => {
             isOpen={isMessagingOpen}
             onClose={() => {
               setIsMessagingOpen(false);
-              setSelectedUserId(null);
             }}
             showSidebar={true}
           />
         )}
 
-        {/* Cancel Reason Modal */}
         <CancelReasonModal
           isOpen={isCancelModalOpen}
           onClose={() => {

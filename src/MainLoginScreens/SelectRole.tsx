@@ -3,11 +3,13 @@ import { useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import logo from "../assets/logo.png";
 
+// Lets users sign in as a seeker or continue provider registration.
 const RoleSelect: React.FC = () => {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Signs in a service seeker with Google.
   const handleSeekerSignIn = async () => {
     try {
       setLoading(true);
@@ -32,7 +34,6 @@ const RoleSelect: React.FC = () => {
   return (
     <div className="flex min-h-screen w-full items-center justify-center bg-white px-4">
       <div className="flex flex-col items-center space-y-2 text-center w-full max-w-lg">
-        {/* Logo */}
         <div className="relative w-40 md:w-64 flex items-center justify-center mb-2">
           <img
             src={logo}
@@ -41,7 +42,6 @@ const RoleSelect: React.FC = () => {
           />
         </div>
 
-        {/* Heading */}
         <h1 className="font-rostex text-3xl md:text-4xl  uppercase tracking-wide leading-[1.1]">
           <span className="text-[#FF5A00]">ARE YOU A</span>
           <br />
@@ -50,10 +50,8 @@ const RoleSelect: React.FC = () => {
           <span className="text-[#0072D1]">SEEKER</span>
         </h1>
 
-        {/* Spacer */}
         <div className="h-8" />
 
-        {/* Buttons */}
         <div className="flex flex-col w-full max-w-sm gap-3">
           <button
             onClick={() => navigate("/haveaccount")}

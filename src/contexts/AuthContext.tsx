@@ -16,6 +16,13 @@ interface UserProfile {
   displayName?: string;
   photoURL?: string;
   profilePicture?: string;
+  profileImage?: string;
+  profileImageUrl?: string;
+  profilePhoto?: string;
+  avatar?: string;
+  avatarUrl?: string;
+  imageUrl?: string;
+  image?: string;
   firstName?: string;
   lastName?: string;
   role: 'seeker' | 'service_provider' | 'admin';
@@ -43,7 +50,7 @@ interface AuthProviderProps {
   children: ReactNode;
 }
 
-
+// Provides authentication state and streams the signed-in user's profile.
 export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
@@ -56,6 +63,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     let disposed = false;
     let activeProfileUserId: string | null | undefined;
 
+    // Syncs the current user and subscribes to their profile updates.
     const loadUserProfile = (user: User | null) => {
       const nextUserId = user?.id ?? null;
       setCurrentUser(user ? {
@@ -122,6 +130,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     };
   }, []);
 
+  // Signs out the user and clears local authentication state.
   const signOut = async () => {
     try {
       const { error: signOutError } = await supabase.auth.signOut();
@@ -152,7 +161,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   );
 };
 
-// Custom hook to use the auth context
+// Returns authentication state or throws when used outside its provider.
 export const useAuth = () => {
   const context = useContext(AuthContext);
   if (context === undefined) {

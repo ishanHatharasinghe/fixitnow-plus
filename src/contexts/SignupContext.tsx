@@ -75,6 +75,7 @@ interface SignupProviderProps {
   children: ReactNode;
 }
 
+// Returns signup state or throws when used outside its provider.
 export const useSignup = () => {
   const context = useContext(SignupContext);
   if (context === undefined) {
@@ -83,6 +84,7 @@ export const useSignup = () => {
   return context;
 };
 
+// Provides signup form state and account creation actions.
 export const SignupProvider: React.FC<SignupProviderProps> = ({ children }) => {
   const [serviceProviderData, setServiceProviderData] = useState<Partial<ServiceProviderData>>({
     userType: 'individual',
@@ -118,14 +120,17 @@ export const SignupProvider: React.FC<SignupProviderProps> = ({ children }) => {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [currentStep, setCurrentStep] = useState(1);
 
+  // Advances to the next signup step.
   const nextStep = useCallback(() => {
     setCurrentStep(prev => prev + 1);
   }, []);
 
+  // Moves back one step without going below the first step.
   const prevStep = useCallback(() => {
     setCurrentStep(prev => Math.max(1, prev - 1));
   }, []);
 
+  // Merges new values into the provider signup form.
   const updateServiceProviderData = useCallback((data: Partial<ServiceProviderData>) => {
     setServiceProviderData(prev => ({
       ...prev,
@@ -133,6 +138,7 @@ export const SignupProvider: React.FC<SignupProviderProps> = ({ children }) => {
     }));
   }, []);
 
+  // Restores signup fields to their initial values.
   const resetSignupData = useCallback(() => {
     setServiceProviderData({
       userType: 'individual',
@@ -166,6 +172,7 @@ export const SignupProvider: React.FC<SignupProviderProps> = ({ children }) => {
     setSubmitError(null);
   }, []);
 
+  // Checks whether an email belongs to an existing account.
   const checkExistingUserByEmail = useCallback(async (email: string): Promise<ExistingUserCheckResult> => {
     try {
       const normalizedEmail = normalizeEmail(email);
@@ -197,10 +204,7 @@ export const SignupProvider: React.FC<SignupProviderProps> = ({ children }) => {
     }
   }, []);
 
-  /**
-   * Upgrade an existing Seeker account to a Service Provider account
-   * Updates the Supabase profile with provider-specific information
-   */
+  // Upgrades an existing seeker account with provider details.
   const upgradeSeekerToProvider = useCallback(async (uid: string, newData: Partial<ServiceProviderData>) => {
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError) throw authError;
@@ -235,6 +239,7 @@ export const SignupProvider: React.FC<SignupProviderProps> = ({ children }) => {
     });
   }, []);
 
+  // Validates signup data and creates or upgrades the account.
   const completeSignup = useCallback(async () => {
     try {
       setIsSubmitting(true);

@@ -20,7 +20,6 @@ const SetupYourAccountPage = () => {
     phone: serviceProviderData.phoneNumber || ""
   });
 
-  // Multi-select services state
   const [selectedServices, setSelectedServices] = useState<string[]>(
     serviceProviderData.services || []
   );
@@ -57,8 +56,8 @@ const SetupYourAccountPage = () => {
     "Interlock & Driveway Paving"
   ];
 
-  // Close dropdown on outside click
   useEffect(() => {
+    // Closes the service dropdown when a click occurs outside it.
     const handler = (e: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
         setIsDropdownOpen(false);
@@ -68,7 +67,7 @@ const SetupYourAccountPage = () => {
     return () => document.removeEventListener("mousedown", handler);
   }, [isDropdownOpen]);
 
-  // Toggle service selection
+  // Adds or removes a service from the selection.
   const toggleService = (service: string) => {
     setSelectedServices((prev) =>
       prev.includes(service)
@@ -77,11 +76,12 @@ const SetupYourAccountPage = () => {
     );
   };
 
-  // Remove service from tags
+  // Removes a service from the selected services.
   const removeService = (service: string) => {
     setSelectedServices((prev) => prev.filter((s) => s !== service));
   };
 
+  // Validates the account details and selected services.
   const validate = (): Partial<Record<keyof AccountFormData | 'serviceType', string>> => {
     const newErrors: Partial<Record<keyof AccountFormData | 'serviceType', string>> = {};
 
@@ -96,12 +96,10 @@ const SetupYourAccountPage = () => {
       newErrors.description = "Please provide a short description";
     }
 
-    // Validate at least one service is selected
     if (selectedServices.length === 0) {
       newErrors.serviceType = "Please select at least one service";
     }
 
-    // Sri Lankan phone validation (usually 9 digits after the country code)
     const phoneRegex = /^[0-9]{9}$/;
     if (!localData.phone) {
       newErrors.phone = "Phone number is required";
@@ -113,6 +111,7 @@ const SetupYourAccountPage = () => {
     return newErrors;
   };
 
+  // Updates an account form field and clears its error.
   const handleChange = (
     e: React.ChangeEvent<
       HTMLInputElement | HTMLTextAreaElement
@@ -125,6 +124,7 @@ const SetupYourAccountPage = () => {
     }
   };
 
+  // Marks a form field as touched.
   const handleBlur = (
     e: React.FocusEvent<
       HTMLInputElement | HTMLTextAreaElement
@@ -134,12 +134,12 @@ const SetupYourAccountPage = () => {
     setTouched({ ...touched, [name as keyof AccountFormData]: true });
   };
 
+  // Validates and saves the account step before navigating onward.
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const validationErrors = validate();
     setErrors(validationErrors);
 
-    // Mark all as touched
     const allTouched = Object.keys(localData).reduce(
       (acc: Partial<Record<keyof AccountFormData, boolean>>, key) => {
         acc[key as keyof AccountFormData] = true;
@@ -149,7 +149,6 @@ const SetupYourAccountPage = () => {
     );
     setTouched(allTouched);
 
-    // Also mark service as touched if empty
     if (selectedServices.length === 0) {
       setErrors(prev => ({ ...prev, serviceType: "Please select at least one service" }));
     }
@@ -157,7 +156,6 @@ const SetupYourAccountPage = () => {
     if (Object.keys(validationErrors).length === 0 && selectedServices.length > 0) {
       setLoading(true);
       
-      // Save data to context and navigate to next step
       updateServiceProviderData({
         firstName: localData.username,
         bio: localData.description,
@@ -165,13 +163,13 @@ const SetupYourAccountPage = () => {
         services: selectedServices
       });
       
-      // Navigate to next step
       navigate('/signup/setup-location');
       
       setLoading(false);
     }
   };
 
+  // Returns the form input classes for its current validation state.
   const getInputClass = (name: keyof AccountFormData) => {
     const baseClass =
       "w-full mt-2 p-3 rounded-2xl border-2 transition-all focus:outline-none ";

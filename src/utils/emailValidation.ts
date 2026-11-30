@@ -4,9 +4,11 @@ export interface EmailValidationResult {
   suggestion?: string;
 }
 
+// Trims an email address and converts it to lowercase.
 export const normalizeEmail = (email: string): string =>
   email.trim().toLowerCase();
 
+// Checks email format and suggests a correction for common domain typos.
 export const validateEmail = (email: string): EmailValidationResult => {
   const normalized = normalizeEmail(email);
 

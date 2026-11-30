@@ -11,6 +11,7 @@ interface DeleteConfirmationModalProps {
   userRole: UserRole;
 }
 
+// Confirms review deletion and collects a moderation reason when needed.
 const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = ({
   isOpen,
   onClose,
@@ -22,6 +23,7 @@ const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = ({
   const [reason, setReason] = useState<string>('');
   const [customReason, setCustomReason] = useState<string>('');
 
+  // Sends the selected or custom reason with the deletion request.
   const handleConfirm = async () => {
     await onConfirm(reason === 'other' ? customReason : reason);
   };
@@ -30,15 +32,12 @@ const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      {/* Backdrop */}
       <div
         className="absolute inset-0 bg-black/50 backdrop-blur-sm"
         onClick={onClose}
       />
 
-      {/* Modal */}
       <div className="relative w-full max-w-md bg-white rounded-2xl shadow-2xl p-6">
-        {/* Close Button */}
         <button
           onClick={onClose}
           disabled={isLoading}
@@ -47,19 +46,16 @@ const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = ({
           <X className="w-5 h-5 text-gray-500" />
         </button>
 
-        {/* Header */}
         <div className="flex items-center gap-3 mb-4">
           <AlertTriangle className="w-6 h-6 text-red-500" />
           <h2 className="text-lg font-bold text-gray-900">Delete Review?</h2>
         </div>
 
-        {/* Message */}
         <p className="text-sm text-gray-600 mb-4">
           Are you sure you want to delete the review from{' '}
           <span className="font-semibold">{reviewerName}</span>?
         </p>
 
-        {/* Admin Reason Section */}
         {userRole === 'admin' && (
           <div className="mb-6 p-3 bg-gray-50 rounded-lg border border-gray-200">
             <label className="block text-sm font-semibold text-gray-700 mb-3">
@@ -146,7 +142,6 @@ const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = ({
           </div>
         )}
 
-        {/* Warning for Service Provider */}
         {userRole === 'service_provider' && (
           <div className="mb-6 p-3 bg-yellow-50 rounded-lg border border-yellow-200">
             <p className="text-xs text-yellow-800">
@@ -155,7 +150,6 @@ const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = ({
           </div>
         )}
 
-        {/* Warning for Seeker */}
         {userRole === 'seeker' && (
           <div className="mb-6 p-3 bg-blue-50 rounded-lg border border-blue-200">
             <p className="text-xs text-blue-800">
@@ -164,7 +158,6 @@ const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = ({
           </div>
         )}
 
-        {/* Actions */}
         <div className="flex gap-3">
           <button
             onClick={onClose}

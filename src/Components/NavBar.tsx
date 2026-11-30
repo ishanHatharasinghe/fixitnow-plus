@@ -33,6 +33,7 @@ import { searchService, type SearchResult } from "../services/searchService";
 import { bookingService, type Booking } from "../services/bookingService";
 import { RiVerifiedBadgeFill } from "react-icons/ri";
 
+// Renders navigation, search, profile actions, messages, and notifications.
 const Navbar: React.FC = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState(false);
@@ -78,6 +79,7 @@ const Navbar: React.FC = () => {
   }, [currentUser?.uid]);
 
   useEffect(() => {
+    // Opens the conversation requested by another part of the app.
     const handleOpenConversation = (event: Event) => {
       const { conversationId } = (event as CustomEvent<{ conversationId?: string }>).detail ?? {};
       if (!conversationId) return;
@@ -94,6 +96,7 @@ const Navbar: React.FC = () => {
   const latestNotifications = notifications.slice(0, 10);
   const olderNotifications = notifications.slice(10);
 
+  // Opens the message panel and marks message notifications as read.
   const handleOpenMessages = useCallback(() => {
     setIsMessagingOpen(true);
     if (!currentUser?.uid || unreadMessageCount === 0) return;
@@ -108,24 +111,20 @@ const Navbar: React.FC = () => {
     }
   }, [isNotifOpen]);
 
-  // Subscribe to bookings when calendar is opened
   useEffect(() => {
     if (!isCalendarModalOpen || !currentUser?.uid) {
       setCalendarBookings([]);
       return;
     }
 
-    // Get bookings for the current user (both as customer and provider)
     let unsub: (() => void) | null = null;
 
     if (userRole === "service_provider") {
-      // If service provider, show their incoming bookings
       unsub = bookingService.subscribeToProviderBookings(
         currentUser.uid,
         (bookings) => setCalendarBookings(bookings)
       );
     } else {
-      // Otherwise show their bookings as customer
       unsub = bookingService.subscribeToCustomerBookings(
         currentUser.uid,
         (bookings) => setCalendarBookings(bookings)
@@ -137,6 +136,7 @@ const Navbar: React.FC = () => {
     };
   }, [isCalendarModalOpen, currentUser?.uid, userRole]);
 
+  // Marks every notification for the current user as read.
   const handleMarkAllRead = useCallback(async () => {
     if (!currentUser?.uid) return;
     try {
@@ -146,6 +146,7 @@ const Navbar: React.FC = () => {
     }
   }, [currentUser?.uid]);
 
+  // Marks a notification as read and navigates to its related content.
   const handleNotifItemClick = useCallback(async (notif: AppNotification) => {
     if (notif.read === false) {
       void notificationService.markAsRead(notif.id).catch((err) => {
@@ -190,8 +191,8 @@ const Navbar: React.FC = () => {
     }
   }, [navigate]);
 
-  // Handle click outside for desktop notifications
   useEffect(() => {
+    // Closes the desktop notification menu after an outside click.
     const handler = (e: MouseEvent) => {
       if (
         notifRef.current &&
@@ -210,12 +211,8 @@ const Navbar: React.FC = () => {
     return () => document.removeEventListener("mousedown", handler);
   }, [isNotifOpen]);
 
-  // Handle outside-click/touch for mobile notification drawer using a single
-  // pointerdown listener. Using pointerdown (instead of mousedown/touchstart)
-  // on the *capture* phase lets us reliably detect outside taps while the
-  // drawer's own onPointerDown stopPropagation prevents false-positive closes
-  // when the user interacts with items inside the drawer.
   useEffect(() => {
+    // Closes the mobile drawer when a pointer event starts outside it.
     const handlePointerOutside = (e: PointerEvent) => {
       if (
         mobileNotifDrawerRef.current &&
@@ -226,9 +223,6 @@ const Navbar: React.FC = () => {
     };
 
     if (isNotifOpen && window.innerWidth < 1024) {
-      // Use capture phase so we receive the event before any child handler,
-      // and a small delay so the bell-button's own toggle click doesn't
-      // immediately re-trigger this listener on mount.
       const timer = window.setTimeout(() => {
         document.addEventListener("pointerdown", handlePointerOutside, true);
       }, 100);
@@ -244,6 +238,7 @@ const Navbar: React.FC = () => {
   }, [isNotifOpen]);
 
   useEffect(() => {
+    // Closes the search suggestions when the user clicks elsewhere.
     const closeSuggestions = (event: MouseEvent) => {
       if (
         searchContainerRef.current &&
@@ -262,6 +257,7 @@ const Navbar: React.FC = () => {
   }, [isSuggestionOpen]);
 
   useEffect(() => {
+    // Closes the profile menu when the user clicks elsewhere.
     const handleClickOutside = (event: MouseEvent) => {
       if (
         dropdownRef.current &&
@@ -288,7 +284,6 @@ const Navbar: React.FC = () => {
     };
   }, [isMobileMenuOpen]);
 
-  // Prevent body scroll when notification drawer is open on mobile
   useEffect(() => {
     if (isNotifOpen && window.innerWidth < 1024) {
       document.body.style.overflow = "hidden";
@@ -300,6 +295,7 @@ const Navbar: React.FC = () => {
     };
   }, [isNotifOpen]);
 
+  // Signs out the user and returns to the home page.
   const handleLogout = async () => {
     try {
       await signOut();
@@ -310,10 +306,11 @@ const Navbar: React.FC = () => {
     }
   };
 
+  // Chooses a display name from the available profile and auth fields.
   const getDisplayName = () => {
-    if (userProfile?.firstName || (userProfile as any)?.lastName) {
+    if (userProfile?.firstName || userProfile?.lastName) {
       const firstName = userProfile?.firstName || "";
-      const lastName = (userProfile as any)?.lastName || "";
+      const lastName = userProfile?.lastName || "";
       const fullName = `${firstName} ${lastName}`.trim();
       if (fullName) return fullName;
     }
@@ -322,40 +319,28 @@ const Navbar: React.FC = () => {
     return "User";
   };
 
+  // Returns the signed-in user's email address.
   const getUsername = () => {
     return currentUser?.email || "";
   };
 
+  // Finds the first available profile image URL.
   const getProfileImageUrl = (): string | null => {
     if (userProfile) {
-      const profile = userProfile as any;
-      if (profile.photoURL && typeof profile.photoURL === "string" && profile.photoURL.trim() !== "") {
-        return profile.photoURL;
-      }
-      if (profile.profileImage && typeof profile.profileImage === "string" && profile.profileImage.trim() !== "") {
-        return profile.profileImage;
-      }
-      if (
-        profile.profileImageUrl &&
-        typeof profile.profileImageUrl === "string" &&
-        profile.profileImageUrl.trim() !== ""
-      ) {
-        return profile.profileImageUrl;
-      }
-      if (profile.profilePhoto && typeof profile.profilePhoto === "string" && profile.profilePhoto.trim() !== "") {
-        return profile.profilePhoto;
-      }
-      if (profile.avatar && typeof profile.avatar === "string" && profile.avatar.trim() !== "") {
-        return profile.avatar;
-      }
-      if (profile.avatarUrl && typeof profile.avatarUrl === "string" && profile.avatarUrl.trim() !== "") {
-        return profile.avatarUrl;
-      }
-      if (profile.imageUrl && typeof profile.imageUrl === "string" && profile.imageUrl.trim() !== "") {
-        return profile.imageUrl;
-      }
-      if (profile.image && typeof profile.image === "string" && profile.image.trim() !== "") {
-        return profile.image;
+      const imageFields = [
+        userProfile.photoURL,
+        userProfile.profilePicture,
+        userProfile.profileImage,
+        userProfile.profileImageUrl,
+        userProfile.profilePhoto,
+        userProfile.avatar,
+        userProfile.avatarUrl,
+        userProfile.imageUrl,
+        userProfile.image,
+      ];
+      const image = imageFields.find((value) => typeof value === "string" && value.trim());
+      if (image) {
+        return image;
       }
     }
 
@@ -368,6 +353,7 @@ const Navbar: React.FC = () => {
 
   const profileImageUrl = getProfileImageUrl();
 
+  // Shows the user's profile image or a default account icon.
   const ProfileAvatar: React.FC<{ size?: "sm" | "md" | "lg"; className?: string }> = ({
     size = "md",
     className = "",
@@ -405,6 +391,7 @@ const Navbar: React.FC = () => {
     );
   };
 
+  // Scrolls to a page section below the fixed navigation bar.
   const scrollToSection = (sectionId: string) => {
     const element = document.getElementById(sectionId);
     if (!element) return;
@@ -414,6 +401,7 @@ const Navbar: React.FC = () => {
     window.scrollTo({ top, behavior: "smooth" });
   };
 
+  // Scrolls to a section or opens the landing page first.
   const handleNavigation = (sectionId: string) => {
     if (document.getElementById(sectionId)) {
       scrollToSection(sectionId);
@@ -423,6 +411,7 @@ const Navbar: React.FC = () => {
     }
   };
 
+  // Opens a search result or searches for the entered text.
   const navigateToSearch = (searchTerm: string, route?: string) => {
     const query = searchTerm.trim();
     if (!query) return;
@@ -437,6 +426,7 @@ const Navbar: React.FC = () => {
     navigate(`/browseplace?q=${encodeURIComponent(query)}`);
   };
 
+  // Clears the search input, suggestions, and any search error.
   const clearSearchBar = () => {
     setSearchQuery("");
     setSuggestions([]);
@@ -444,6 +434,7 @@ const Navbar: React.FC = () => {
     setSearchError(null);
   };
 
+  // Loads suggestions for a non-empty search query.
   const fetchSearchSuggestions = async (query: string) => {
     const q = query.trim();
     if (q.length < 2) {
@@ -473,6 +464,7 @@ const Navbar: React.FC = () => {
     }
   };
 
+  // Updates the query and debounces suggestion loading.
   const handleSearchInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value;
     setSearchQuery(value);
@@ -487,12 +479,14 @@ const Navbar: React.FC = () => {
     }, 250);
   };
 
+  // Submits the search query.
   const handleSearchSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!searchQuery.trim()) return;
     navigateToSearch(searchQuery);
   };
 
+  // Returns menu items for the signed-in user's role.
   const getDropdownLinks = () => {
     const baseLink = {
       findService: {
@@ -509,7 +503,7 @@ const Navbar: React.FC = () => {
 
     const roleLinks: Record<
       string,
-      Array<{ label: string; icon: React.FC<any>; path?: string; action?: () => void }>
+      Array<{ label: string; icon: React.ComponentType<{ className?: string }>; path?: string; action?: () => void }>
     > = {
       seeker: [baseLink.findService, baseLink.logout],
       service_provider: [
@@ -547,6 +541,7 @@ const Navbar: React.FC = () => {
     return roleLinks[userRole || "seeker"] || [baseLink.findService, baseLink.logout];
   };
 
+  // Selects an icon for a notification type.
   const getNotifIcon = (type: string) => {
     if (type === "provider_verified") return <RiVerifiedBadgeFill className="w-4 h-4 text-green-600" />;
     if (type === "post_approved") return <CircleCheck className="w-4 h-4 text-green-600" />;
@@ -566,6 +561,7 @@ const Navbar: React.FC = () => {
     return <BadgeX className="w-4 h-4 text-red-500" />;
   };
 
+  // Selects a background color for a notification type.
   const getNotifIconBg = (type: string) => {
     if (type === "provider_verified" || type === "post_approved" || type === "booking_approved") return "bg-green-100";
     if (type === "booking_completed" || type === "review_approved") return "bg-emerald-100";
@@ -578,6 +574,7 @@ const Navbar: React.FC = () => {
     return "bg-red-100";
   };
 
+  // Returns the action label for a notification.
   const getNotifActionLabel = (type: string) => {
     if (type === "new_message") return "Open conversation";
     if (type.startsWith("booking_")) return "View appointment";
@@ -587,6 +584,7 @@ const Navbar: React.FC = () => {
     return "View details";
   };
 
+  // Selects an action icon for a notification type.
   const getNotifActionIcon = (type: string) => {
     if (type === "new_message") return <MessageSquareWarning className="w-3 h-3" />;
     if (type === "booking_request") return <BookUp className="w-3 h-3" />;
@@ -594,6 +592,7 @@ const Navbar: React.FC = () => {
     return <ChevronRight className="w-3 h-3" />;
   };
 
+  // Renders matching suggestions beneath the search field.
   const renderSearchSuggestions = () => {
     if (!isSuggestionOpen) return null;
     return (
@@ -639,6 +638,7 @@ const Navbar: React.FC = () => {
     );
   };
 
+  // Renders a notification row and protects it from the outside-click listener.
   const renderNotifItem = (
     notif: AppNotification,
     isLast: boolean,
@@ -648,9 +648,6 @@ const Navbar: React.FC = () => {
       key={notif.id}
       type="button"
       onPointerDown={(e) => {
-        // Prevent the event from reaching the document-level capture listener
-        // that closes the drawer. Without this, a tap on a notification item
-        // would close the drawer before onClick/handleNotifItemClick fires.
         e.stopPropagation();
       }}
       onClick={(e) => {
@@ -663,9 +660,7 @@ const Navbar: React.FC = () => {
       }`}
       style={{
         borderBottom: !isLast ? "1px solid rgba(0,0,0,0.04)" : "none",
-        // Guarantee 44×44 px minimum touch target (WCAG 2.5.5 / Apple HIG)
         minHeight: "44px",
-        // Prevent the 300ms tap delay and double-tap zoom on interactive elements
         touchAction: "manipulation",
       }}
       aria-label={`${notif.title}. ${getNotifActionLabel(notif.type)}`}
@@ -730,6 +725,7 @@ const Navbar: React.FC = () => {
     </button>
   );
 
+  // Renders notification content for the desktop menu or mobile drawer.
   const renderNotificationContent = (isMobile = false) => {
     const horizontalPadding = isMobile ? "px-4" : "px-5";
 
@@ -760,7 +756,6 @@ const Navbar: React.FC = () => {
             {unreadCount > 0 && (
               <button
                 onPointerDown={(e) => {
-                  // Guard against the capture-phase document listener
                   e.stopPropagation();
                 }}
                 onClick={(e) => {
@@ -823,8 +818,6 @@ const Navbar: React.FC = () => {
                   <button
                     type="button"
                     onPointerDown={(e) => {
-                      // Prevent capture-phase document listener from closing
-                      // the drawer before this button's onClick fires.
                       e.stopPropagation();
                     }}
                     onClick={(e) => {
@@ -1441,7 +1434,6 @@ const Navbar: React.FC = () => {
         </div>
       )}
 
-        {/* Mobile Notification Drawer */}
       {isNotifOpen && (
         <div className="fixed inset-0 z-[110] lg:hidden">
           <div
@@ -1452,11 +1444,6 @@ const Navbar: React.FC = () => {
             ref={mobileNotifDrawerRef}
             className="absolute bottom-0 left-0 right-0 bg-white rounded-t-2xl max-h-[80vh] flex flex-col drawer-slide-in-bottom"
             onPointerDown={(e) => {
-              // Stop the capture-phase document pointerdown listener from
-              // seeing events that originate inside the drawer. This is the
-              // critical guard that allows notification items, "Mark all read",
-              // and "Show older notifications" to complete their own handlers
-              // without the drawer unmounting beneath them first.
               e.stopPropagation();
             }}
           >
@@ -1465,7 +1452,6 @@ const Navbar: React.FC = () => {
         </div>
       )}
 
-      {/* Calendar Modal */}
       {isCalendarModalOpen && (
         <div
           className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"

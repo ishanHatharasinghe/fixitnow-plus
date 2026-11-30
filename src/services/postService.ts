@@ -40,6 +40,7 @@ export interface Post {
 type PostRow = Record<string, unknown>;
 type Unsubscribe = () => void;
 
+// Converts a database value into a valid Date.
 function toDate(value: unknown): Date {
   const date = value instanceof Date
     ? value
@@ -47,6 +48,7 @@ function toDate(value: unknown): Date {
   return Number.isNaN(date.getTime()) ? new Date(0) : date;
 }
 
+// Converts a database row into a post.
 function toPost(row: PostRow): Post {
   return {
     ...row,
@@ -57,11 +59,13 @@ function toPost(row: PostRow): Post {
   } as Post;
 }
 
+// Sorts posts from newest to oldest.
 function sortNewest(posts: Post[]): Post[] {
   return posts.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
 }
 
 export const postService = {
+  // Creates a post and returns its ID.
   async createPost(
     postData: Omit<Post, "id" | "createdAt" | "updatedAt" | "status" | "rejectionReason">
   ): Promise<string> {
@@ -76,18 +80,21 @@ export const postService = {
     return data.id;
   },
 
+  // Finds a post by ID.
   async getPost(id: string): Promise<Post | null> {
     const { data, error } = await supabase.from("posts").select("*").eq("id", id).maybeSingle();
     if (error) throw error;
     return data ? toPost(data) : null;
   },
 
+  // Lists posts created by a provider.
   async getPostsByServiceProvider(serviceProviderId: string): Promise<Post[]> {
     const { data, error } = await supabase.from("posts").select("*").eq("serviceProviderId", serviceProviderId);
     if (error) throw error;
     return sortNewest((data ?? []).map(toPost));
   },
 
+  // Lists posts with a matching status.
   async getPostsByStatus(status: Post["status"], limitCount = 100): Promise<Post[]> {
     const { data, error } = await supabase.from("posts").select("*")
       .eq("status", status)
@@ -97,14 +104,17 @@ export const postService = {
     return sortNewest((data ?? []).map(toPost));
   },
 
+  // Lists posts awaiting moderation.
   getPendingPosts(): Promise<Post[]> {
     return this.getPostsByStatus("pending");
   },
 
+  // Lists approved posts.
   getApprovedPosts(limitCount = 100): Promise<Post[]> {
     return this.getPostsByStatus("approved", limitCount);
   },
 
+  // Subscribes to posts created by a provider.
   subscribeToPostsByServiceProvider(
     serviceProviderId: string,
     callback: (posts: Post[]) => void,
@@ -119,6 +129,7 @@ export const postService = {
     );
   },
 
+  // Subscribes to posts with a matching status.
   subscribeToPostsByStatus(
     status: Post["status"],
     callback: (posts: Post[]) => void,
@@ -134,6 +145,7 @@ export const postService = {
     );
   },
 
+  // Subscribes to all posts.
   subscribeToAllPosts(callback: (posts: Post[]) => void, limitCount?: number): Unsubscribe {
     return this.subscribeToPosts(
       "posts:all",
@@ -143,6 +155,7 @@ export const postService = {
     );
   },
 
+  // Loads all posts, optionally limiting the results.
   async getAllPosts(limitCount?: number): Promise<Post[]> {
     let request = supabase.from("posts").select("*").order("createdAt", { ascending: false });
     if (limitCount) request = request.limit(limitCount);
@@ -151,6 +164,7 @@ export const postService = {
     return (data ?? []).map(toPost);
   },
 
+  // Searches approved posts using the supplied keywords.
   async searchPosts(keywords: string): Promise<Post[]> {
     const approved = await this.getApprovedPosts();
     const terms = keywords.toLowerCase().split(" ").filter(Boolean);
@@ -163,11 +177,13 @@ export const postService = {
     });
   },
 
+  // Lists approved posts in a category.
   async getPostsByCategory(category: string): Promise<Post[]> {
     const approved = await this.getApprovedPosts();
     return approved.filter((post) => post.category === category);
   },
 
+  // Updates a post while protecting its owner and creation date.
   async updatePost(id: string, updates: Partial<Post>): Promise<void> {
     const safeUpdates = { ...updates };
     delete safeUpdates.id;
@@ -180,14 +196,17 @@ export const postService = {
     if (error) throw error;
   },
 
+  // Approves a post.
   approvePost(postId: string): Promise<void> {
     return this.updatePost(postId, { status: "approved", rejectionReason: "" });
   },
 
+  // Rejects a post and saves the reason.
   rejectPost(postId: string, reason: string): Promise<void> {
     return this.updatePost(postId, { status: "rejected", rejectionReason: reason });
   },
 
+  // Updates a post and sends it back for approval.
   async updatePostAndResubmit(postId: string, updates: Partial<Post>): Promise<void> {
     await this.updatePost(postId, {
       ...updates,
@@ -196,11 +215,13 @@ export const postService = {
     });
   },
 
+  // Deletes a post.
   async deletePost(id: string): Promise<void> {
     const { error } = await supabase.from("posts").delete().eq("id", id);
     if (error) throw error;
   },
 
+  // Subscribes to post updates and applies the requested filter.
   subscribeToPosts(
     channelName: string,
     filter: string | undefined,

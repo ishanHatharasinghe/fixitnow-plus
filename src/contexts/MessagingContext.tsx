@@ -1,15 +1,3 @@
-/**
- * MessagingContext.tsx (UPDATED)
- *
- * CHANGES:
- * 1. FIX #1 – startConversation now builds currentUserData from currentUser
- *    directly (email/displayName fallback) so it never passes undefined role,
- *    which was causing "Failed to start conversation" on the Message button.
- * 2. FIX #2 – deleteConversation now calls deleteConversationForMe() (soft-
- *    delete) instead of the hard-delete. The conversation stays in Supabase
- *    and the other participant still sees it.
- */
-
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import type { ReactNode } from 'react';
 import { useAuth } from './AuthContext';
@@ -43,6 +31,7 @@ interface MessagingContextType {
 
 const MessagingContext = createContext<MessagingContextType | undefined>(undefined);
 
+// Returns messaging state or throws when used outside its provider.
 export const useMessaging = () => {
   const context = useContext(MessagingContext);
   if (!context) throw new Error('useMessaging must be used within a MessagingProvider');
@@ -53,6 +42,7 @@ interface MessagingProviderProps {
   children: ReactNode;
 }
 
+// Provides conversation state and messaging actions.
 export const MessagingProvider: React.FC<MessagingProviderProps> = ({ children }) => {
   const { currentUser } = useAuth();
 
@@ -62,7 +52,6 @@ export const MessagingProvider: React.FC<MessagingProviderProps> = ({ children }
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // ─── Real-time Conversation Listener ──────────────────────────────────────
   useEffect(() => {
     if (!currentUser?.uid) {
       setConversations([]);
@@ -74,8 +63,6 @@ export const MessagingProvider: React.FC<MessagingProviderProps> = ({ children }
     const unsubscribe = messagingService.listenToConversations(currentUser.uid, (convs) => {
       setConversations(convs);
 
-      // If the currently open conversation was soft-deleted (no longer in the
-      // visible list), clear it so the UI doesn't show a "ghost" chat.
       setCurrentConversation((prev) => {
         if (!prev) return null;
         const stillVisible = convs.find((c) => c.id === prev.id);
@@ -86,7 +73,6 @@ export const MessagingProvider: React.FC<MessagingProviderProps> = ({ children }
     return () => unsubscribe();
   }, [currentUser?.uid]);
 
-  // ─── Real-time Messages Listener ──────────────────────────────────────────
   useEffect(() => {
     if (!currentConversation?.id) {
       setMessages([]);
@@ -100,8 +86,7 @@ export const MessagingProvider: React.FC<MessagingProviderProps> = ({ children }
     return () => unsubscribe();
   }, [currentConversation?.id]);
 
-  // ─── Actions ──────────────────────────────────────────────────────────────
-
+  // Selects a conversation from memory or loads it from the database.
   const selectConversation = async (conversationId: string) => {
     const existing = conversations.find((c) => c.id === conversationId);
     if (existing) {
@@ -127,16 +112,7 @@ export const MessagingProvider: React.FC<MessagingProviderProps> = ({ children }
     }
   };
 
-  /**
-   * FIX #1 – Start / re-open a conversation with another user.
-   *
-   * Root cause of "Failed to start conversation":
-   *  - The old code fell through to a minimal participant object when no
-   *    currentUserData was passed, which sometimes had an undefined `role`.
-   *  - We now always fetch the full user profile from Supabase first so the
-   *    participant data is always complete and valid.
-   *  - If the Supabase fetch fails we fall back gracefully using Auth data.
-   */
+  // Starts or reopens a conversation with another user.
   const startConversation = async (
     otherUserId: string,
     otherUserData: ConversationParticipant,
@@ -154,10 +130,8 @@ export const MessagingProvider: React.FC<MessagingProviderProps> = ({ children }
       let userData: ConversationParticipant;
 
       if (currentUserData) {
-        // Caller already supplied participant data — use it.
         userData = currentUserData;
       } else {
-        // Fetch the full profile so we always have name, avatar and role.
         try {
           const profile = await userService.getUser(currentUser.uid);
           userData = {
@@ -170,7 +144,6 @@ export const MessagingProvider: React.FC<MessagingProviderProps> = ({ children }
             role: profile?.role ?? 'seeker',
           };
         } catch {
-          // Graceful fallback — don't block the conversation
           userData = {
             name: currentUser.displayName || currentUser.email || 'User',
             avatar: currentUser.photoURL || null,
@@ -200,6 +173,7 @@ export const MessagingProvider: React.FC<MessagingProviderProps> = ({ children }
     }
   };
 
+  // Sends a message to the selected conversation.
   const handleSendMessage = async (text: string) => {
     if (!currentUser?.uid || !currentConversation?.id) {
       setError('No conversation selected');
@@ -235,6 +209,7 @@ export const MessagingProvider: React.FC<MessagingProviderProps> = ({ children }
     }
   };
 
+  // Marks a message as read by the current user.
   const handleMarkAsRead = useCallback(async (messageId: string) => {
     if (!currentConversation?.id || !currentUser?.uid) return;
     try {
@@ -248,14 +223,7 @@ export const MessagingProvider: React.FC<MessagingProviderProps> = ({ children }
     }
   }, [currentConversation?.id, currentUser?.uid]);
 
-  /**
-   * FIX #2 – Soft-delete ("Delete for me") instead of hard-delete.
-   *
-   * Calls deleteConversationForMe() which adds the user's UID to `deletedBy`.
-   * The conversation stays in Supabase; the other participant is unaffected.
-   * The listenToConversations listener already filters out docs where the
-   * current user is in `deletedBy`, so it disappears from their inbox instantly.
-   */
+  // Hides a conversation from the current user's inbox.
   const handleDeleteConversation = async (conversationId: string) => {
     if (!currentUser?.uid) return;
 
@@ -265,8 +233,6 @@ export const MessagingProvider: React.FC<MessagingProviderProps> = ({ children }
     try {
       await messagingService.deleteConversationForMe(conversationId, currentUser.uid);
 
-      // Clear UI immediately — the listener will also do this, but being
-      // explicit keeps the UX snappy.
       if (currentConversation?.id === conversationId) {
         setCurrentConversation(null);
         setMessages([]);
@@ -279,6 +245,7 @@ export const MessagingProvider: React.FC<MessagingProviderProps> = ({ children }
     }
   };
 
+  // Clears the current messaging error.
   const clearError = () => setError(null);
 
   const value: MessagingContextType = {

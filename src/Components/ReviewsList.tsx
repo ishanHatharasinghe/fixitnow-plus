@@ -16,6 +16,7 @@ interface ReviewsListProps {
 
 type SortOption = 'newest' | 'oldest' | 'highest' | 'lowest';
 
+// Loads, sorts, and displays reviews and their summary statistics.
 const ReviewsList: React.FC<ReviewsListProps> = ({
   serviceProviderId,
   serviceProviderName,
@@ -30,19 +31,16 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadVersion, setReloadVersion] = useState(0);
   
-  // Sorting and pagination
   const [sortOption, setSortOption] = useState<SortOption>('newest');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [isSortDropdownOpen, setIsSortDropdownOpen] = useState<boolean>(false);
   
-  // Review stats
   const [averageRating, setAverageRating] = useState<number>(0);
   const [totalReviews, setTotalReviews] = useState<number>(0);
   const [ratingDistribution, setRatingDistribution] = useState<Record<number, number>>({
     1: 0, 2: 0, 3: 0, 4: 0, 5: 0
   });
   
-  // Delete all reviews state
   const [showDeleteAllModal, setShowDeleteAllModal] = useState<boolean>(false);
   const [deleteAllLoading, setDeleteAllLoading] = useState<boolean>(false);
   const [editingReviewId, setEditingReviewId] = useState<string | null>(null);
@@ -92,7 +90,6 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
     setRatingDistribution(distribution);
   }, [reviews]);
 
-  // Sorting logic
   const sortedReviews = useMemo(() => {
     const sorted = [...reviews];
     
@@ -118,7 +115,6 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
     }
   }, [reviews, sortOption]);
 
-  // Pagination logic
   const itemsPerPage = 6;
   const totalPages = Math.max(1, Math.ceil(sortedReviews.length / itemsPerPage));
   const paginatedReviews = sortedReviews.slice(
@@ -126,6 +122,7 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
     currentPage * itemsPerPage
   );
 
+  // Deletes a review and removes it from the displayed list.
   const handleDeleteReview = async (reviewId: string) => {
     try {
       await reviewService.deleteReview(reviewId, currentUser?.uid || '', userRole as UserRole);
@@ -137,10 +134,11 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
     }
   };
 
+  // Deletes all reviews for the provider and refreshes the list.
   const handleDeleteAllReviews = async () => {
     setDeleteAllLoading(true);
     try {
-      const result = await reviewService.deleteAllReviewsByServiceProvider(
+      await reviewService.deleteAllReviewsByServiceProvider(
         serviceProviderId,
         currentUser?.uid || '',
         userRole as UserRole
@@ -156,6 +154,7 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
     }
   };
 
+  // Selects a review for editing.
   const handleEditReview = (reviewId: string) => {
     setEditingReviewId(reviewId);
   };
@@ -163,10 +162,12 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
   const canDeleteAll = userRole === 'admin'
     || (userRole === 'service_provider' && currentUser?.uid === serviceProviderId);
 
+  // Formats a rating to one decimal place.
   const formatRating = (rating: number) => {
     return rating.toFixed(1);
   };
 
+  // Returns the display label for a review sort option.
   const getSortLabel = (option: SortOption) => {
     switch (option) {
       case 'newest': return 'Newest First';
@@ -192,7 +193,6 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Rating Summary */}
       {!readOnly && (
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
           <div className="flex items-center justify-between mb-4">
@@ -209,7 +209,6 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
               </div>
             </div>
             
-            {/* Sort Dropdown */}
             <div className="flex items-center gap-3">
               <div className="relative">
                 <button
@@ -247,7 +246,6 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
                 )}
               </div>
 
-              {/* Delete All Reviews Button - Only for Service Providers */}
               {canDeleteAll && totalReviews > 0 && (
                 <button
                   onClick={() => setShowDeleteAllModal(true)}
@@ -262,7 +260,6 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
             </div>
           </div>
           
-          {/* Rating Distribution */}
           <div className="space-y-2">
             {[5, 4, 3, 2, 1].map((star) => {
               const count = ratingDistribution[star] || 0;
@@ -288,7 +285,6 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
         </div>
       )}
 
-      {/* Error Message */}
       {loadError && (
         <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-center justify-between gap-4">
           <p className="text-red-700 text-sm">{loadError}</p>
@@ -306,7 +302,6 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
         </div>
       )}
 
-      {/* Reviews Grid */}
       <div className="space-y-4">
         {sortedReviews.length === 0 ? (
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-8 text-center">
@@ -336,7 +331,6 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
               ))}
             </div>
 
-            {/* Pagination */}
             {totalPages > 1 && (
               <div className="flex items-center justify-center gap-2 py-6">
                 <button
@@ -376,24 +370,19 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
         )}
       </div>
 
-      {/* Delete All Reviews Confirmation Modal */}
       {showDeleteAllModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          {/* Backdrop */}
           <div
             className="absolute inset-0 bg-black/50 backdrop-blur-sm"
             onClick={() => setShowDeleteAllModal(false)}
           />
 
-          {/* Modal */}
           <div className="relative w-full max-w-md bg-white rounded-2xl shadow-2xl p-6">
-            {/* Header */}
             <div className="flex items-center gap-3 mb-4">
               <AlertTriangle className="w-6 h-6 text-red-500" />
               <h2 className="text-lg font-bold text-gray-900">Delete All Reviews?</h2>
             </div>
 
-            {/* Message */}
             <p className="text-sm text-gray-600 mb-2">
               This action will permanently delete all {totalReviews} review{totalReviews !== 1 ? 's' : ''} on your account.
             </p>
@@ -401,7 +390,6 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
               This action cannot be undone.
             </p>
 
-            {/* Action Buttons */}
             <div className="flex gap-3">
               <button
                 onClick={() => setShowDeleteAllModal(false)}
@@ -438,7 +426,10 @@ const ReviewsList: React.FC<ReviewsListProps> = ({
         serviceProviderId={serviceProviderId}
         serviceProviderName={serviceProviderName}
         editingReviewId={editingReviewId ?? undefined}
-        onReviewAdded={() => setEditingReviewId(null)}
+        onReviewAdded={() => {
+          setEditingReviewId(null);
+          onReviewAdded?.();
+        }}
       />
     </div>
   );

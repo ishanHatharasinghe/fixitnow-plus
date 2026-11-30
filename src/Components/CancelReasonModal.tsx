@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { X, AlertTriangle } from "lucide-react";
 
 interface CancelReasonModalProps {
@@ -11,6 +11,7 @@ interface CancelReasonModalProps {
   warningText?: string;
 }
 
+// Collects and validates the reason before confirming a cancellation.
 const CancelReasonModal: React.FC<CancelReasonModalProps> = ({
   isOpen,
   onClose,
@@ -24,16 +25,25 @@ const CancelReasonModal: React.FC<CancelReasonModalProps> = ({
   const [error, setError] = useState("");
   const modalRef = useRef<HTMLDivElement>(null);
 
+  // Clears the form and closes the modal.
+  const handleClose = useCallback(() => {
+    setReason("");
+    setError("");
+    onClose();
+  }, [onClose]);
+
   useEffect(() => {
+    // Closes the modal when the user clicks outside it.
     const handleClickOutside = (e: MouseEvent) => {
       if (modalRef.current && !modalRef.current.contains(e.target as Node)) {
-        onClose();
+        handleClose();
       }
     };
 
+    // Closes the modal when the user presses Escape.
     const handleEscape = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        onClose();
+        handleClose();
       }
     };
 
@@ -48,15 +58,9 @@ const CancelReasonModal: React.FC<CancelReasonModalProps> = ({
       document.removeEventListener("keydown", handleEscape);
       document.body.style.overflow = "";
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, handleClose]);
 
-  useEffect(() => {
-    if (isOpen) {
-      setReason("");
-      setError("");
-    }
-  }, [isOpen]);
-
+  // Validates the reason and submits the cancellation.
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -79,23 +83,19 @@ const CancelReasonModal: React.FC<CancelReasonModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
-      {/* Backdrop */}
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm transition-opacity" />
 
-      {/* Modal */}
       <div
         ref={modalRef}
         className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md mx-4 p-6 animate-in fade-in zoom-in duration-200"
       >
-        {/* Close Button */}
         <button
-          onClick={onClose}
+          onClick={handleClose}
           className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center rounded-full bg-gray-100 text-gray-500 hover:bg-gray-200 hover:text-gray-700 transition-colors"
         >
           <X className="w-4 h-4" />
         </button>
 
-        {/* Header */}
         <div className="flex items-center gap-3 mb-4">
           <div className="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center">
             <AlertTriangle className="w-5 h-5 text-red-500" />
@@ -106,7 +106,6 @@ const CancelReasonModal: React.FC<CancelReasonModalProps> = ({
           </div>
         </div>
 
-        {/* Form */}
         <form onSubmit={handleSubmit}>
           <div className="mb-4">
             <label
@@ -134,11 +133,10 @@ const CancelReasonModal: React.FC<CancelReasonModalProps> = ({
             </p>
           </div>
 
-          {/* Actions */}
           <div className="flex gap-3">
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleClose}
               className="flex-1 px-4 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold text-gray-600 hover:bg-gray-50 hover:border-gray-300 transition-colors"
             >
               Go Back

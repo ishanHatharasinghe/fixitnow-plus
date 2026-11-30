@@ -5,6 +5,7 @@ import { useToast } from "../contexts/ToastContext";
 import { useRef, useEffect, useState } from "react";
 import emailjs from '@emailjs/browser';
 
+// Renders navigation links and the contact form in the site footer.
 const Footer = () => {
   const navigate = useNavigate();
   const { currentUser, userProfile, userRole, loading } = useAuth();
@@ -16,6 +17,7 @@ const Footer = () => {
   const [message, setMessage] = useState("");
   const footerRef = useRef<HTMLElement>(null);
 
+  // Navigates to a page after checking access requirements.
   const handleNavigation = (path: string, requiresAuth: boolean = false) => {
     if (loading) return;
     if (requiresAuth && !currentUser) { navigate("/selectrole"); return; }
@@ -26,6 +28,7 @@ const Footer = () => {
     navigate(path);
   };
 
+  // Sends the contact message by email and opens a WhatsApp draft.
   const handleSendMessage = () => {
     if (!currentUser) {
       navigate("/selectrole");
@@ -38,12 +41,12 @@ const Footer = () => {
     }
 
     const templateParams = {
-  from_name: currentUser.email,   // user's email shown in body
-  reply_to: currentUser.email,    // hitting Reply goes to user
-  to_email: 'fixitnowplus@gmail.com',
-  subject: `Message from ${currentUser.email}`,
-  message: message,
-};
+      from_name: currentUser.email,
+      reply_to: currentUser.email,
+      to_email: 'fixitnowplus@gmail.com',
+      subject: `Message from ${currentUser.email}`,
+      message,
+    };
 
     emailjs.send(
       'service_3tuavf8',
@@ -67,6 +70,7 @@ const Footer = () => {
   };
 
   useEffect(() => {
+    // Updates the footer glow position as the pointer moves.
     const handleMouse = (e: MouseEvent) => {
       if (!footerRef.current) return;
       const rect = footerRef.current.getBoundingClientRect();
@@ -86,6 +90,7 @@ const Footer = () => {
     { label: "Contact", sectionId: "contact" },
   ];
 
+  // Scrolls smoothly to a section when it exists on the current page.
   const scrollToSection = (sectionId: string) => {
     const el = document.getElementById(sectionId);
     if (el) {
@@ -95,6 +100,7 @@ const Footer = () => {
     return false;
   };
 
+  // Returns to the landing page before scrolling to its requested section.
   const handleLandingNavigation = (sectionId: string) => {
     if (window.location.pathname === "/") {
       scrollToSection(sectionId);
@@ -123,7 +129,6 @@ const Footer = () => {
       className="relative overflow-hidden bg-[#0072D1] text-white font-sans"
       style={{ fontFamily: "'DM Sans', sans-serif" }}
     >
-      {/* Radial glow that follows mouse */}
       <div
         className="pointer-events-none absolute inset-0 z-0 transition-opacity duration-300"
         style={{
@@ -131,7 +136,6 @@ const Footer = () => {
         }}
       />
 
-      {/* Diagonal decorative stripe */}
       <div
         className="pointer-events-none absolute top-0 right-0 w-[50%] h-full z-0 opacity-[0.04]"
         style={{
@@ -140,7 +144,6 @@ const Footer = () => {
         }}
       />
 
-      {/* Large ghost wordmark */}
       <div className="absolute bottom-0 left-0 select-none pointer-events-none z-0 overflow-hidden leading-none">
         <span
           className="text-white opacity-[0.04] font-rostex font-black uppercase tracking-tighter"
@@ -150,10 +153,8 @@ const Footer = () => {
         </span>
       </div>
 
-      {/* ── HERO CTA BAND ── */}
       <div className="relative z-10 border-b border-white/20 px-6 md:px-16 lg:px-24 py-16">
         <div className="max-w-[1400px] mx-auto flex flex-col lg:flex-row items-start lg:items-center justify-between gap-10">
-          {/* Headline */}
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.3em] text-white/50 mb-3">
               Stay in the loop
@@ -166,7 +167,6 @@ const Footer = () => {
             </h2>
           </div>
 
-          {/* Input pill */}
           <div className="w-full lg:w-auto lg:min-w-[480px] group">
             <div className="relative flex items-center border border-white/30 rounded-full p-1.5 transition-all duration-500 hover:border-white/70 hover:shadow-[0_0_40px_rgba(255,255,255,0.1)]">
               <input
@@ -191,10 +191,8 @@ const Footer = () => {
         </div>
       </div>
 
-      {/* ── MAIN LINKS GRID ── */}
       <div className="relative z-10 px-6 md:px-16 lg:px-24 py-16 border-b border-white/20">
         <div className="max-w-[1400px] mx-auto grid grid-cols-2 md:grid-cols-4 gap-10">
-          {/* Col 1: Explore */}
           <div>
             <p className="text-[10px] font-bold uppercase tracking-[0.3em] text-white/40 mb-5">
               Explore
@@ -215,7 +213,6 @@ const Footer = () => {
             </div>
           </div>
 
-          {/* Col 2: Services */}
           <div>
             <p className="text-[10px] font-bold uppercase tracking-[0.3em] text-white/40 mb-5">
               Services
@@ -236,7 +233,6 @@ const Footer = () => {
             </div>
           </div>
 
-          {/* Col 3: Legal */}
           <div>
             <p className="text-[10px] font-bold uppercase tracking-[0.3em] text-white/40 mb-5">
               Legal
@@ -257,7 +253,6 @@ const Footer = () => {
             </div>
           </div>
 
-          {/* Col 4: Contact Card */}
           <div>
             <p className="text-[10px] font-bold uppercase tracking-[0.3em] text-white/40 mb-5">
               Reach Us
@@ -297,10 +292,8 @@ const Footer = () => {
         </div>
       </div>
 
-      {/* ── BOTTOM BAR ── */}
       <div className="relative z-10 px-6 md:px-16 lg:px-24 py-8">
         <div className="max-w-[1400px] mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-          {/* Brand + copyright */}
           <div className="flex items-center gap-4">
             <span
               className="font-rostex uppercase text-2xl tracking-tight leading-none"
@@ -314,7 +307,6 @@ const Footer = () => {
             </span>
           </div>
 
-          {/* Social icons */}
           <div className="flex items-center gap-3">
             {[
               {

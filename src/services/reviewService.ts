@@ -22,12 +22,14 @@ type ReviewRow = Record<string, unknown>;
 type Unsubscribe = () => void;
 
 export class ReviewAuthorizationError extends Error {
+  // Creates an authorization error with a readable message.
   constructor(message: string) {
     super(message);
     this.name = "ReviewAuthorizationError";
   }
 }
 
+// Converts a database row into a review.
 function toReview(row: ReviewRow): Review {
   return {
     ...row,
@@ -37,10 +39,12 @@ function toReview(row: ReviewRow): Review {
   } as Review;
 }
 
+// Sorts reviews from newest to oldest.
 function sortNewest(reviews: Review[]): Review[] {
   return reviews.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 }
 
+// Loads approved or active reviews for a provider.
 async function fetchProviderReviews(serviceProviderId: string): Promise<Review[]> {
   const { data, error } = await supabase.from("reviews").select("*")
     .eq("serviceProviderId", serviceProviderId).in("status", ["active", "approved"]);
@@ -49,6 +53,7 @@ async function fetchProviderReviews(serviceProviderId: string): Promise<Review[]
 }
 
 export const reviewService = {
+  // Creates a review after validating its rating and comment.
   async createReview(
     reviewData: Omit<Review, "id" | "helpful" | "createdAt" | "updatedAt" | "status">
   ): Promise<{ id: string; message: string }> {
@@ -68,12 +73,14 @@ export const reviewService = {
     return { id: data.id, message: "Review created successfully" };
   },
 
+  // Finds a review by ID.
   async getReview(id: string): Promise<Review | null> {
     const { data, error } = await supabase.from("reviews").select("*").eq("id", id).maybeSingle();
     if (error) throw error;
     return data ? toReview(data) : null;
   },
 
+  // Updates a review after checking the user's permission.
   async updateReview(
     id: string,
     currentUserId: string,
@@ -103,6 +110,7 @@ export const reviewService = {
     return { success: true, message: "Review updated successfully" };
   },
 
+  // Deletes a review after checking the user's permission.
   async deleteReview(
     reviewId: string,
     currentUserId: string,
@@ -120,18 +128,21 @@ export const reviewService = {
     return { success: true, message: "Review deleted successfully" };
   },
 
+  // Lists reviews written by a user.
   async getReviewsByReviewer(reviewerId: string): Promise<Review[]> {
     const { data, error } = await supabase.from("reviews").select("*").eq("reviewerId", reviewerId);
     if (error) throw error;
     return sortNewest((data ?? []).map(toReview));
   },
 
+  // Calculates a provider's average review rating.
   async getAverageRating(serviceProviderId: string): Promise<number> {
     const reviews = await fetchProviderReviews(serviceProviderId);
     if (!reviews.length) return 0;
     return Math.round(reviews.reduce((sum, review) => sum + review.rating, 0) / reviews.length * 10) / 10;
   },
 
+  // Counts provider reviews and groups them by rating.
   async getReviewStats(serviceProviderId: string): Promise<{
     totalReviews: number;
     averageRating: number;
@@ -146,6 +157,7 @@ export const reviewService = {
     return { totalReviews: reviews.length, averageRating, ratingDistribution };
   },
 
+  // Checks whether a user has reviewed a provider.
   async hasUserReviewedServiceProvider(reviewerId: string, serviceProviderId: string): Promise<boolean> {
     const { data, error } = await supabase.from("reviews").select("id").eq("reviewerId", reviewerId)
       .eq("serviceProviderId", serviceProviderId).in("status", ["active", "approved"]).limit(1);
@@ -153,6 +165,7 @@ export const reviewService = {
     return (data?.length ?? 0) > 0;
   },
 
+  // Subscribes to reviews for a provider.
   subscribeToReviewsByServiceProvider(
     serviceProviderId: string,
     callback: (reviews: Review[]) => void,
@@ -189,10 +202,12 @@ export const reviewService = {
     };
   },
 
+  // Lists active or approved reviews for a provider.
   getReviewsByServiceProvider(serviceProviderId: string): Promise<Review[]> {
     return fetchProviderReviews(serviceProviderId);
   },
 
+  // Finds a user's review for a provider.
   async getUserReviewForServiceProvider(reviewerId: string, serviceProviderId: string): Promise<Review | null> {
     const { data, error } = await supabase.from("reviews").select("*").eq("reviewerId", reviewerId)
       .eq("serviceProviderId", serviceProviderId).in("status", ["active", "approved"]).limit(1).maybeSingle();
@@ -200,6 +215,7 @@ export const reviewService = {
     return data ? toReview(data) : null;
   },
 
+  // Increases a review's helpful count.
   async incrementHelpful(reviewId: string): Promise<void> {
     const review = await this.getReview(reviewId);
     if (!review) return;
@@ -210,6 +226,7 @@ export const reviewService = {
     if (error) throw error;
   },
 
+  // Adds or removes a user's reaction to a review.
   async toggleReaction(reviewId: string, userId: string): Promise<{ liked: boolean; count: number }> {
     const review = await this.getReview(reviewId);
     if (!review) throw new Error("Review not found");
@@ -225,11 +242,13 @@ export const reviewService = {
     return { liked, count: updatedLikedBy.length };
   },
 
+  // Checks whether a user reacted to a review.
   async hasUserReacted(reviewId: string, userId: string): Promise<boolean> {
     const review = await this.getReview(reviewId);
     return review?.likedBy?.includes(userId) ?? false;
   },
 
+  // Deletes all reviews for a provider after checking permissions.
   async deleteAllReviewsByServiceProvider(
     serviceProviderId: string,
     currentUserId: string,

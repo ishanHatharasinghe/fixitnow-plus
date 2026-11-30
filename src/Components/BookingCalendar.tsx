@@ -11,6 +11,7 @@ interface BookingCalendarProps {
   }>;
 }
 
+// Displays bookings in a month calendar with daily details.
 const BookingCalendar: React.FC<BookingCalendarProps> = ({ bookings }) => {
   const [currentDate, setCurrentDate] = useState(new Date());
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
@@ -19,6 +20,7 @@ const BookingCalendar: React.FC<BookingCalendarProps> = ({ bookings }) => {
     (booking) => booking.status === "pending" || booking.status === "approved"
   );
 
+  // Formats a date as a stable year-month-day key.
   const getDateKey = (date: Date) => {
     const year = date.getFullYear();
     const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -36,31 +38,38 @@ const BookingCalendar: React.FC<BookingCalendarProps> = ({ bookings }) => {
     return grouped;
   }, [calendarBookings]);
 
+  // Returns the number of days in the selected month.
   const getDaysInMonth = (date: Date) => {
     return new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
   };
 
+  // Returns the weekday of the selected month's first day.
   const getFirstDayOfMonth = (date: Date) => {
     return new Date(date.getFullYear(), date.getMonth(), 1).getDay();
   };
 
+  // Formats a booking time for display.
   const getTimeLabel = (date: Date) => date.toLocaleTimeString([], {
     hour: "numeric",
     minute: "2-digit",
   });
 
+  // Chooses a badge style based on booking status.
   const getStatusClass = (status: string) => status === "pending"
     ? "bg-amber-100 text-amber-800"
     : "bg-green-100 text-green-800";
 
+  // Finds bookings for a calendar day.
   const getBookingsForDate = (year: number, month: number, day: number) => {
     return bookingsByDate.get(getDateKey(new Date(year, month, day))) ?? [];
   };
 
+  // Moves the calendar to the previous month.
   const previousMonth = () => {
     setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() - 1));
   };
 
+  // Moves the calendar to the next month.
   const nextMonth = () => {
     setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() + 1));
   };
@@ -103,7 +112,6 @@ const BookingCalendar: React.FC<BookingCalendarProps> = ({ bookings }) => {
         </div>
       </div>
 
-      {/* Weekday headers */}
       <div className="mb-1 grid grid-cols-7 gap-1">
         {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
           <div key={day} className="py-1 text-center text-[10px] font-bold text-gray-500">
@@ -112,7 +120,6 @@ const BookingCalendar: React.FC<BookingCalendarProps> = ({ bookings }) => {
         ))}
       </div>
 
-      {/* Calendar days */}
       <div className="grid grid-cols-7 gap-1">
         {days.map((day, index) => {
           if (!day) {

@@ -35,11 +35,16 @@ The publishable/anon key is intended for browser use; database access must still
 
 ## 4. Configure email sign-in
 
-In **Authentication → URL Configuration**, set the local Site URL to `http://localhost:5173` and add `http://localhost:5173/**` as a Redirect URL. Configure your production domain there too when deploying. When email confirmation is enabled, the signup confirmation link returns the user to Edit Profile; if confirmation fails to arrive, use **Resend confirmation email** on the login page.
+In **Authentication → URL Configuration**, set the Site URL and add these Redirect URLs:
+
+- `http://localhost:5173/**` for local development
+- `https://fixitnowplus.netlify.app/**` for the deployed app
+
+When email confirmation is enabled, the signup confirmation link returns the user to Edit Profile; if confirmation fails to arrive, use **Resend confirmation email** on the login page.
 
 For development-only immediate login, open **Authentication → Sign In / Providers → Email** and turn off **Confirm email**. The app will then create a session and send the new provider to Edit Profile. Turn email confirmation back on before production.
 
-Password-reset emails also use the configured redirect URLs.
+Password recovery uses Supabase's default reset-link email template and redirects to `/reset-password`, where the user sets and confirms a new password. No custom email template or SMTP provider is required for this flow. If custom SMTP was enabled but is not working, disable it under **Authentication → Emails → SMTP Settings** to use Supabase's default email sender. The default sender has strict rate limits and is intended for testing; use a configured SMTP provider for production email delivery.
 
 ## 5. Run the app
 

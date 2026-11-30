@@ -33,6 +33,7 @@ export interface Message {
 type Unsubscribe = () => void;
 type DataRow = Record<string, unknown>;
 
+// Converts a database value into a valid Date.
 function toDate(value: unknown): Date {
   const date = value instanceof Date
     ? value
@@ -40,6 +41,7 @@ function toDate(value: unknown): Date {
   return Number.isNaN(date.getTime()) ? new Date(0) : date;
 }
 
+// Converts a database row into a conversation.
 function toConversation(row: DataRow): Conversation {
   return {
     ...row,
@@ -53,6 +55,7 @@ function toConversation(row: DataRow): Conversation {
   } as Conversation;
 }
 
+// Converts a database row into a message.
 function toMessage(row: DataRow): Message {
   return {
     ...row,
@@ -66,10 +69,12 @@ function toMessage(row: DataRow): Message {
   } as Message;
 }
 
+// Sorts conversations by their latest message time.
 function sortConversations(rows: Conversation[]): Conversation[] {
   return rows.sort((a, b) => (b.lastMessageTime?.getTime() ?? 0) - (a.lastMessageTime?.getTime() ?? 0));
 }
 
+// Loads messages for a conversation, optionally limiting the results.
 async function loadMessages(conversationId: string, limitCount?: number): Promise<Message[]> {
   let request = supabase.from("messages").select("*").eq("conversationId", conversationId)
     .order("createdAt", { ascending: true });
@@ -80,6 +85,7 @@ async function loadMessages(conversationId: string, limitCount?: number): Promis
 }
 
 export const messagingService = {
+  // Finds an existing conversation or creates one for two users.
   async getOrCreateConversation(
     currentUserId: string,
     otherUserId: string,
@@ -119,6 +125,7 @@ export const messagingService = {
     return conversationId;
   },
 
+  // Saves a message, updates its conversation, and notifies the recipient.
   async sendMessage(
     conversationId: string,
     senderId: string,
@@ -156,6 +163,7 @@ export const messagingService = {
     }
   },
 
+  // Subscribes to new messages in a conversation.
   listenToMessages(conversationId: string, callback: (messages: Message[]) => void): Unsubscribe {
     let active = true;
     const refresh = () => {
@@ -177,6 +185,7 @@ export const messagingService = {
     };
   },
 
+  // Subscribes to conversations visible to a user.
   listenToConversations(userId: string, callback: (conversations: Conversation[]) => void): Unsubscribe {
     let active = true;
     const refresh = async () => {
@@ -201,16 +210,19 @@ export const messagingService = {
     };
   },
 
+  // Finds a conversation by ID.
   async fetchConversation(conversationId: string): Promise<Conversation | null> {
     const { data, error } = await supabase.from("conversations").select("*").eq("id", conversationId).maybeSingle();
     if (error) throw error;
     return data ? toConversation(data) : null;
   },
 
+  // Loads a conversation's messages.
   fetchMessages(conversationId: string, limitCount = 50): Promise<Message[]> {
     return loadMessages(conversationId, limitCount);
   },
 
+  // Counts unread messages for each conversation.
   async getUnreadMessageCounts(userId: string, conversationIds: string[]): Promise<Record<string, number>> {
     const counts = Object.fromEntries(conversationIds.map((id) => [id, 0])) as Record<string, number>;
     if (conversationIds.length === 0) return counts;
@@ -235,6 +247,7 @@ export const messagingService = {
     return counts;
   },
 
+  // Adds a user to a message's read list.
   async markMessageAsRead(conversationId: string, messageId: string, userId: string): Promise<void> {
     const { data, error } = await supabase.from("messages").select("readBy")
       .eq("id", messageId).eq("conversationId", conversationId).maybeSingle();
@@ -246,6 +259,7 @@ export const messagingService = {
     if (updateError) throw updateError;
   },
 
+  // Hides a conversation from one user's conversation list.
   async deleteConversationForMe(conversationId: string, userId: string): Promise<void> {
     const conversation = await this.fetchConversation(conversationId);
     if (!conversation) return;
@@ -257,6 +271,7 @@ export const messagingService = {
     if (error) throw error;
   },
 
+  // Permanently deletes a conversation and its messages.
   async deleteConversation(conversationId: string): Promise<void> {
     const { error: messageError } = await supabase.from("messages").delete().eq("conversationId", conversationId);
     if (messageError) throw messageError;

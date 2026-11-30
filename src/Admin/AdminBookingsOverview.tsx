@@ -1,16 +1,3 @@
-/**
- * AdminBookingsOverview.tsx
- *
- * A read-only overview of all appointments in the system.
- * This component is STRICTLY ADDITIVE - it does not modify any existing functionality.
- * 
- * Features:
- * - Overview metrics (Total, Pending, Approved, Completed, Declined, Cancelled)
- * - Interactive charts (Appointments over time, Status distribution)
- * - Recent appointments table with filtering
- * - Export functionality by month
- */
-
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { bookingService } from "../services/bookingService";
 import {
@@ -27,8 +14,6 @@ import {
   ArrowUpRight,
   ArrowDownRight,
 } from "lucide-react";
-
-// ─── Types ────────────────────────────────────────────────────────────────────
 
 type BookingStatus = "pending" | "approved" | "declined" | "completed" | "cancelled";
 
@@ -50,16 +35,22 @@ interface Booking {
   declinedReason?: string;
 }
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-function toDateSafe(value: any): Date {
+// Converts supported date values to a valid Date, using the epoch when invalid.
+function toDateSafe(value: unknown): Date {
   if (!value) return new Date(0);
-  if (typeof value?.toDate === "function") {
-    try { return value.toDate(); } catch { return new Date(0); }
-  }
   if (value instanceof Date) return isNaN(value.getTime()) ? new Date(0) : value;
-  if (typeof value === "object" && typeof value.seconds === "number") {
-    return new Date(value.seconds * 1000);
+  if (typeof value === "object" && value !== null) {
+    if ("toDate" in value && typeof value.toDate === "function") {
+      try {
+        const date: unknown = value.toDate();
+        return date instanceof Date && !isNaN(date.getTime()) ? date : new Date(0);
+      } catch {
+        return new Date(0);
+      }
+    }
+    if ("seconds" in value && typeof value.seconds === "number") {
+      return new Date(value.seconds * 1000);
+    }
   }
   if (typeof value === "string" || typeof value === "number") {
     const d = new Date(value);
@@ -68,13 +59,12 @@ function toDateSafe(value: any): Date {
   return new Date(0);
 }
 
-// ─── Month-picker + Export button ─────────────────────────────────────────────
-
+// Lets the user choose a month to export.
 const MonthExportButton = ({
   onExport,
   label = "Export",
 }: {
-  onExport: (year: number, month: number, label: string) => void;
+  onExport: (year: number, month: number) => void;
   label?: string;
 }) => {
   const [open, setOpen] = useState(false);
@@ -124,7 +114,7 @@ const MonthExportButton = ({
               <button
                 key={`${opt.year}-${opt.month}`}
                 onClick={() => {
-                  onExport(opt.year, opt.month, opt.label);
+                  onExport(opt.year, opt.month);
                   setOpen(false);
                 }}
                 className="w-full text-left px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-[#0072D1]/5 hover:text-[#0072D1] transition-colors"
@@ -139,27 +129,47 @@ const MonthExportButton = ({
   );
 };
 
-// ─── Animated counter hook ────────────────────────────────────────────────────
-
+// Animates a number from zero to the supplied target.
 function useCountUp(target: number, duration = 900) {
-  const [count, setCount] = useState(0);
+  const [count, setCount] = useState({ target, value: 0 });
   useEffect(() => {
-    if (target === 0) { setCount(0); return; }
+    if (target === 0) return;
     let start = 0;
     const step = Math.ceil(target / (duration / 16));
     const timer = setInterval(() => {
       start += step;
-      if (start >= target) { setCount(target); clearInterval(timer); }
-      else setCount(start);
+      if (start >= target) {
+        setCount({ target, value: target });
+        clearInterval(timer);
+      } else {
+        setCount({ target, value: start });
+      }
     }, 16);
     return () => clearInterval(timer);
   }, [target, duration]);
-  return count;
+  return target === 0 || count.target !== target ? 0 : count.value;
 }
 
-// ─── Stat Card ────────────────────────────────────────────────────────────────
-
-const StatCard = ({ label, rawValue, value, change, positive, icon: Icon, iconBg, accentColor }: any) => {
+// Displays a metric with an animated value and hover styling.
+const StatCard = ({
+  label,
+  rawValue,
+  value,
+  change,
+  positive,
+  icon: Icon,
+  iconBg,
+  accentColor,
+}: {
+  label: string;
+  rawValue: number | string;
+  value: string;
+  change?: string;
+  positive?: boolean;
+  icon: React.ComponentType<{ className?: string }>;
+  iconBg: string;
+  accentColor: string;
+}) => {
   const [hov, setHov] = useState(false);
   const animated = useCountUp(typeof rawValue === "number" ? rawValue : 0);
 
@@ -190,8 +200,7 @@ const StatCard = ({ label, rawValue, value, change, positive, icon: Icon, iconBg
   );
 };
 
-// ─── Status badge ─────────────────────────────────────────────────────────────
-
+// Displays a booking status badge.
 const Badge = ({ status }: { status: string }) => {
   const map: Record<string, string> = {
     PENDING:    "bg-orange-50 text-orange-500 border border-orange-200",
@@ -207,8 +216,7 @@ const Badge = ({ status }: { status: string }) => {
   );
 };
 
-// ─── Bookings Over Time Chart ────────────────────────────────────────────────
-
+// Renders the monthly booking totals for the recent seven months.
 const BookingsOverTimeChart = ({ bookings }: { bookings: Booking[] }) => {
   const [tooltip, setTooltip] = useState<{ x: number; y: number; label: string; count: number } | null>(null);
   const [hovered, setHovered] = useState<number | null>(null);
@@ -321,8 +329,7 @@ const BookingsOverTimeChart = ({ bookings }: { bookings: Booking[] }) => {
   );
 };
 
-// ─── Status Distribution Donut ────────────────────────────────────────────────
-
+// Renders the distribution of bookings by status.
 const BookingStatusDonut = ({ bookings }: { bookings: Booking[] }) => {
   const [hovered, setHovered] = useState<number | null>(null);
   
@@ -418,8 +425,7 @@ const BookingStatusDonut = ({ bookings }: { bookings: Booking[] }) => {
   );
 };
 
-// ─── Recent Bookings Table ────────────────────────────────────────────────────
-
+// Displays the latest bookings and their relevant details.
 const RecentBookingsTable = ({ bookings }: { bookings: Booking[] }) => {
   const recent = bookings.slice(0, 10);
   
@@ -459,8 +465,7 @@ const RecentBookingsTable = ({ bookings }: { bookings: Booking[] }) => {
   );
 };
 
-// ─── Main Component ────────────────────────────────────────────────────────────
-
+// Shows booking metrics, charts, and a month-based export option.
 const AdminBookingsOverview: React.FC = () => {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
@@ -496,7 +501,8 @@ const AdminBookingsOverview: React.FC = () => {
   const declinedCount = bookings.filter((b) => b.status === "declined").length;
   const cancelledCount = bookings.filter((b) => b.status === "cancelled").length;
 
-  const handleExport = (year: number, month: number, monthLabel: string) => {
+  // Downloads bookings created during the selected month as a CSV.
+  const handleExport = (year: number, month: number) => {
     const monthBookings = bookings.filter((b) => {
       const d = toDateSafe(b.createdAt);
       return d.getFullYear() === year && d.getMonth() === month;

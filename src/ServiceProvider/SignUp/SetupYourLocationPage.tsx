@@ -381,6 +381,7 @@ const sriLankaLocations = {
   ]
 };
 
+// Collects and validates the provider's country and address details.
 const SetupYourLocationPage = () => {
   const navigate = useNavigate();
   const { updateServiceProviderData, serviceProviderData } = useSignup();
@@ -404,6 +405,7 @@ const SetupYourLocationPage = () => {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
 
+  // Returns validation errors for the address form.
   const validate = () => {
     const newErrors: Record<string, string> = {};
     if (!localData.username.trim()) newErrors.username = "Username is required";
@@ -422,6 +424,7 @@ const SetupYourLocationPage = () => {
     return newErrors;
   };
 
+  // Updates a location field and clears its validation error.
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
   ) => {
@@ -430,6 +433,7 @@ const SetupYourLocationPage = () => {
     if (errors[name]) setErrors({ ...errors, [name]: "" });
   };
 
+  // Changes the country and clears dependent location fields.
   const handleCountryChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     setLocalData({
       ...localData,
@@ -440,15 +444,18 @@ const SetupYourLocationPage = () => {
     setErrors({ ...errors, country: "", district: "", division: "" });
   };
 
+  // Changes the district and clears the dependent division field.
   const handleDistrictChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     setLocalData({ ...localData, district: e.target.value, division: "" });
     setErrors({ ...errors, district: "", division: "" });
   };
 
+  // Marks a location field as touched.
   const handleBlur = (
     e: React.FocusEvent<HTMLInputElement | HTMLSelectElement>
   ) => setTouched({ ...touched, [e.target.name]: true });
 
+  // Saves valid address details and advances to identity verification.
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const validationErrors = validate();
@@ -458,7 +465,6 @@ const SetupYourLocationPage = () => {
     );
 
     if (Object.keys(validationErrors).length === 0) {
-      // Save data to context and navigate to next step
       updateServiceProviderData({
         firstName: localData.username,
         address: {
@@ -470,11 +476,11 @@ const SetupYourLocationPage = () => {
         }
       });
       
-      // Navigate to next step
       navigate('/signup/verify-id');
     }
   };
 
+  // Returns the form field style for its current validation state.
   const getStyle = (name: string) => {
     const isError = errors[name] && touched[name];
     return `w-full mt-2 p-3 rounded-2xl border-2 transition-all focus:outline-none ${
