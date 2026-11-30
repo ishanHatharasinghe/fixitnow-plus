@@ -1,6 +1,7 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import type { ReactNode } from 'react';
 import type { User } from '@supabase/supabase-js';
+import { useLocation } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { userService } from '../services/userService';
 
@@ -42,6 +43,8 @@ interface AuthContextType {
   loading: boolean;
   error: string | null;
   signOut: () => Promise<void>;
+  beginPasswordRecovery: () => void;
+  cancelPasswordRecovery: () => Promise<void>;
 }
 
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -52,11 +55,36 @@ interface AuthProviderProps {
 
 // Provides authentication state and streams the signed-in user's profile.
 export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
+  const { pathname } = useLocation();
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [userRole, setUserRole] = useState<'seeker' | 'service_provider' | 'admin' | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const passwordRecoveryActive = useRef(false);
+
+  const beginPasswordRecovery = useCallback(() => {
+    passwordRecoveryActive.current = true;
+    setCurrentUser(null);
+    setUserProfile(null);
+    setUserRole(null);
+    setLoading(false);
+    setError(null);
+  }, []);
+
+  const cancelPasswordRecovery = useCallback(async () => {
+    if (!passwordRecoveryActive.current) return;
+
+    const { error: signOutError } = await supabase.auth.signOut({ scope: 'local' });
+    if (signOutError) throw signOutError;
+
+    passwordRecoveryActive.current = false;
+    setCurrentUser(null);
+    setUserProfile(null);
+    setUserRole(null);
+    setLoading(false);
+    setError(null);
+  }, []);
 
   useEffect(() => {
     let unsubscribeProfile: (() => void) | null = null;
@@ -119,7 +147,19 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       }
     };
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') {
+        passwordRecoveryActive.current = false;
+        loadUserProfile(null);
+        return;
+      }
+
+      if (event === 'PASSWORD_RECOVERY' || passwordRecoveryActive.current) {
+        passwordRecoveryActive.current = true;
+        loadUserProfile(null);
+        return;
+      }
+
       loadUserProfile(session?.user ?? null);
     });
 
@@ -146,12 +186,14 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   };
 
   const value = {
-    currentUser,
-    userProfile,
-    userRole,
+    currentUser: pathname === '/forgot-password' || passwordRecoveryActive.current ? null : currentUser,
+    userProfile: pathname === '/forgot-password' || passwordRecoveryActive.current ? null : userProfile,
+    userRole: pathname === '/forgot-password' || passwordRecoveryActive.current ? null : userRole,
     loading,
     error,
-    signOut
+    signOut,
+    beginPasswordRecovery,
+    cancelPasswordRecovery
   };
 
   return (

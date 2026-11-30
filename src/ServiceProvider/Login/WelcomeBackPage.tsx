@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Mail, Lock, Eye, EyeOff } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { useNavigate } from "react-router-dom";
+import { useAuth } from "../../hooks/useAuth";
 import Img from "../../assets/Backgrounds/loginscreen.png";
 
 // Signs in a user and routes them according to their account role.
@@ -15,6 +16,7 @@ const WelcomeBackPage = () => {
   const [resendingConfirmation, setResendingConfirmation] = useState(false);
   const [resendMessage, setResendMessage] = useState('');
   const navigate = useNavigate();
+  const { cancelPasswordRecovery } = useAuth();
 
   // Authenticates the user and loads their account role.
   const handleSubmit = async (e: React.FormEvent) => {
@@ -23,6 +25,7 @@ const WelcomeBackPage = () => {
     setError('');
 
     try {
+      await cancelPasswordRecovery();
       const { data, error: signInError } = await supabase.auth.signInWithPassword({
         email: email.trim().toLowerCase(),
         password,

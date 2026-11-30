@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { AlertCircle, ArrowLeft, CheckCircle, Lock, Mail } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabase";
+import { useAuth } from "../../hooks/useAuth";
 import Img from "../../assets/Backgrounds/loginscreen2.png";
 
 const verificationCodeLength = 8;
@@ -17,8 +18,11 @@ const ForgotPwdPage: React.FC = () => {
   const [preparing, setPreparing] = useState(true);
   const [canStartReset, setCanStartReset] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const codeInputs = useRef<Array<HTMLInputElement | null>>([]);
+  const recoveryFlowActive = useRef(false);
   const navigate = useNavigate();
+  const { beginPasswordRecovery, cancelPasswordRecovery } = useAuth();
 
   useEffect(() => {
     let cancelled = false;
@@ -50,9 +54,18 @@ const ForgotPwdPage: React.FC = () => {
     };
   }, []);
 
+  useEffect(() => () => {
+    if (recoveryFlowActive.current) {
+      void cancelPasswordRecovery().catch((err: unknown) => {
+        console.error("Could not end the password recovery session:", err);
+      });
+    }
+  }, [cancelPasswordRecovery]);
+
   const handleSendCode = async (event: React.FormEvent) => {
     event.preventDefault();
     setError("");
+    setNotice("");
 
     const normalizedEmail = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
@@ -98,6 +111,7 @@ const ForgotPwdPage: React.FC = () => {
   const handleVerifyCode = async (event: React.FormEvent) => {
     event.preventDefault();
     setError("");
+    setNotice("");
     const token = code.join("");
     if (token.length !== verificationCodeLength) {
       setError("Enter the complete verification code.");
@@ -105,6 +119,8 @@ const ForgotPwdPage: React.FC = () => {
     }
 
     setLoading(true);
+    recoveryFlowActive.current = true;
+    beginPasswordRecovery();
     try {
       const { error: verifyError } = await supabase.auth.verifyOtp({
         email,
@@ -115,7 +131,20 @@ const ForgotPwdPage: React.FC = () => {
       setStep("password");
     } catch (err: unknown) {
       console.error("Could not verify password recovery code:", err);
-      setError(err instanceof Error ? err.message : "The code could not be verified. Check it and try again.");
+      const message = err instanceof Error ? err.message : "";
+      try {
+        await cancelPasswordRecovery();
+        recoveryFlowActive.current = false;
+      } catch (signOutError: unknown) {
+        console.error("Could not clear the session after recovery verification failed:", signOutError);
+        setError("Could not securely clear the recovery session. Please refresh the page and try again.");
+        return;
+      }
+      setError(
+        /expired|invalid token/i.test(message)
+          ? "This code has expired or is no longer valid. Resend a code and enter the newest one from your email."
+          : message || "The code could not be verified. Check it and try again."
+      );
     } finally {
       setLoading(false);
     }
@@ -123,11 +152,13 @@ const ForgotPwdPage: React.FC = () => {
 
   const handleResendCode = async () => {
     setError("");
+    setNotice("");
     setLoading(true);
     try {
       const { error: resendError } = await supabase.auth.resetPasswordForEmail(email);
       if (resendError) throw resendError;
       setCode(Array(verificationCodeLength).fill(""));
+      setNotice("A new code was sent. Use this newest code; previously sent codes may no longer work.");
       codeInputs.current[0]?.focus();
     } catch (err: unknown) {
       console.error("Could not resend password verification code:", err);
@@ -156,6 +187,7 @@ const ForgotPwdPage: React.FC = () => {
 
       const { error: signOutError } = await supabase.auth.signOut({ scope: "local" });
       if (signOutError) throw signOutError;
+      recoveryFlowActive.current = false;
       navigate("/welcomeback", { replace: true });
     } catch (err: unknown) {
       console.error("Could not change password:", err);
@@ -168,6 +200,21 @@ const ForgotPwdPage: React.FC = () => {
   const goBack = () => {
     setError("");
     setStep(step === "password" ? "code" : "email");
+  };
+
+  const handleBackToLogin = async () => {
+    setError("");
+    setLoading(true);
+    try {
+      await cancelPasswordRecovery();
+      recoveryFlowActive.current = false;
+      navigate("/welcomeback");
+    } catch (err: unknown) {
+      console.error("Could not end password recovery before returning to login:", err);
+      setError(err instanceof Error ? err.message : "Could not safely return to login. Please try again.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   const title = step === "email" ? "Forgot" : step === "code" ? "Verify" : "New";
@@ -198,7 +245,7 @@ const ForgotPwdPage: React.FC = () => {
           <div className="mt-8 sm:mt-12 mb-8 relative z-10">
             <button
               type="button"
-              onClick={step === "email" ? () => navigate("/welcomeback") : goBack}
+              onClick={step === "email" ? handleBackToLogin : goBack}
               className="flex items-center gap-2 text-[#0072D1] font-semibold mb-6 hover:text-[#005bb5] transition-colors"
             >
               <ArrowLeft className="w-5 h-5" />
@@ -212,6 +259,12 @@ const ForgotPwdPage: React.FC = () => {
                   <p className="text-red-800 font-semibold">{error}</p>
                 </div>
               </div>
+            )}
+
+            {notice && (
+              <p role="status" className="mb-6 p-4 bg-green-50 border border-green-200 rounded-lg text-green-800 font-semibold">
+                {notice}
+              </p>
             )}
 
             {step === "email" && (
