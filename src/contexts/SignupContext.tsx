@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { supabase } from '../lib/supabase';
 import { userService } from '../services/userService';
 import { normalizeEmail, validateEmail } from '../utils/emailValidation';
+import { getPasswordValidationError } from '../utils/passwordValidation';
 
 interface ServiceProviderData {
   email: string;
@@ -265,6 +266,9 @@ export const SignupProvider: React.FC<SignupProviderProps> = ({ children }) => {
       if (!email || !password || !firstName || !lastName || !phoneNumber) {
         throw new Error('Please fill in all required fields');
       }
+
+      const passwordError = getPasswordValidationError(password);
+      if (passwordError) throw new Error(`Password must have ${passwordError.toLowerCase()}.`);
 
       const emailValidation = validateEmail(email);
       if (!emailValidation.valid) {

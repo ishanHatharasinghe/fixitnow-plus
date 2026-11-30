@@ -3,6 +3,7 @@ import { AlertCircle, ArrowLeft, CheckCircle, Lock, Mail } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabase";
 import { useAuth } from "../../hooks/useAuth";
+import { getPasswordValidationError, passwordRequirements } from "../../utils/passwordValidation";
 import Img from "../../assets/Backgrounds/loginscreen2.png";
 
 const verificationCodeLength = 8;
@@ -171,8 +172,9 @@ const ForgotPwdPage: React.FC = () => {
   const handleChangePassword = async (event: React.FormEvent) => {
     event.preventDefault();
     setError("");
-    if (password.length < 8) {
-      setError("Your password must be at least 8 characters long.");
+    const passwordError = getPasswordValidationError(password);
+    if (passwordError) {
+      setError(`Password must have ${passwordError.toLowerCase()}.`);
       return;
     }
     if (password !== confirmPassword) {
@@ -365,6 +367,16 @@ const ForgotPwdPage: React.FC = () => {
                       disabled={loading}
                     />
                   </div>
+                  <ul className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-1 text-xs" aria-label="Password requirements">
+                    {passwordRequirements.map(({ label, test }) => {
+                      const met = test(password);
+                      return (
+                        <li key={label} className={met ? "text-green-700" : "text-gray-500"}>
+                          {met ? "✓" : "○"} {label}
+                        </li>
+                      );
+                    })}
+                  </ul>
                 </div>
                 <div className="mb-8">
                   <label htmlFor="confirm-password" className="flex items-center gap-2 text-[#000000] text-sm font-bold mb-2">

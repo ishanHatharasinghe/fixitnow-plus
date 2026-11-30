@@ -3,6 +3,7 @@ import { Mail, Lock, Eye, EyeOff, AlertCircle, CheckCircle, Info } from "lucide-
 import { useNavigate } from "react-router-dom";
 import { useSignup, type ExistingUserCheckResult } from "../../contexts/SignupContext";
 import { normalizeEmail, validateEmail } from "../../utils/emailValidation";
+import { getPasswordValidationError, passwordRequirements } from "../../utils/passwordValidation";
 import Img from "../../assets/Backgrounds/Signupscreens.jpg";
 
 interface FormData {
@@ -145,8 +146,9 @@ const GetStartedPage = () => {
     if (!formData.password) {
       newErrors.password = "Password is required";
     }
-    else if (formData.password.length < 8) {
-      newErrors.password = "Must be at least 8 characters";
+    else {
+      const passwordError = getPasswordValidationError(formData.password);
+      if (passwordError) newErrors.password = passwordError;
     }
 
     if (formData.confirmPassword !== formData.password) {
@@ -410,6 +412,16 @@ const GetStartedPage = () => {
               {errors.password && touched.password && (
                 <p className="text-red-500 text-xs mt-1">{errors.password}</p>
               )}
+              <ul className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-1 text-xs" aria-label="Password requirements">
+                {passwordRequirements.map(({ label, test }) => {
+                  const met = test(formData.password);
+                  return (
+                    <li key={label} className={met ? "text-green-700" : "text-gray-500"}>
+                      {met ? "✓" : "○"} {label}
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
 
             {/* Confirm Password */}
