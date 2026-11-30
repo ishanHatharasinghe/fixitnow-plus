@@ -309,16 +309,15 @@ const BookingsPage: React.FC = () => {
         </div>
         
         <div className="mt-3 flex flex-wrap gap-2 border-t border-gray-100 pt-3">
-          <button
-            onClick={() => {
-              const targetId = roleContext === "customer" ? booking.providerId : booking.customerId;
-              navigate(`/public-profile/${targetId}`);
-            }}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0072D1] text-white text-xs font-semibold hover:bg-[#005baa] transition-colors"
-          >
-            <User className="w-3.5 h-3.5" />
-            {roleContext === "customer" ? "View Provider" : "View Customer"}
-          </button>
+          {roleContext === "customer" && (
+            <button
+              onClick={() => navigate(`/public-profile/${booking.providerId}`)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0072D1] text-white text-xs font-semibold hover:bg-[#005baa] transition-colors"
+            >
+              <User className="w-3.5 h-3.5" />
+              View Provider
+            </button>
+          )}
           <button
             onClick={async () => {
               const otherUserId = roleContext === "customer" ? booking.providerId : booking.customerId;
