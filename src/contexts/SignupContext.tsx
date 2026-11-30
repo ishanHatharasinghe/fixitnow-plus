@@ -295,8 +295,9 @@ export const SignupProvider: React.FC<SignupProviderProps> = ({ children }) => {
         throw new Error('Please provide a complete address');
       }
 
-      const { data: { user: signedInUser }, error: signedInError } = await supabase.auth.getUser();
-      if (signedInError) throw signedInError;
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      const signedInUser = session?.user ?? null;
       if (signedInUser?.email && normalizeEmail(signedInUser.email) === email) {
         const { data: existingProfile, error: profileError } = await supabase
           .from('profiles')
